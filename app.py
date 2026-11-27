@@ -1,3 +1,4 @@
+import json
 import re
 import gspread
 import pandas as pd
@@ -58,6 +59,7 @@ SETORES_CONHECIDOS = {
     "HGLG11": "FII Logística", "XPLG11": "FII Logística", "BTLG11": "FII Logística",
     "KNRI11": "FII Híbrido", "MXRF11": "FII Papel", "KNCR11": "FII Papel",
     "HGRU11": "FII Renda Urbana", "VISC11": "FII Shoppings", "XPML11": "FII Shoppings",
+    "RBRY11": "FII Papel", "VILG11": "FII Logística",
     "IVVB11": "ETF S&P 500", "VOO": "ETF S&P 500", "QQQ": "ETF Tecnologia (Nasdaq)",
 }
 
@@ -153,7 +155,6 @@ def mapear_classe_b3(nome_aba: str, ticker: str) -> str:
 def traduzir_codigo_b3(ticker: str, raw_prod: str) -> str:
     tk = ticker.upper().strip()
     prod = raw_prod.upper().strip()
-    # Traduz códigos ISIN do Tesouro Direto para nomes legíveis
     if tk.startswith("BRSTNCNTB"):
         return f"TESOURO IPCA+ ({tk[-4:]})"
     if tk.startswith("BRSTNCNTF"):
@@ -173,7 +174,6 @@ def ler_excel_b3(arquivo_upload) -> pd.DataFrame:
     consolidado = {}
 
     for aba in excel.sheet_names:
-        # Ignora abas de derivativos/opções/empréstimos se existirem separadas
         if any(p in aba.upper() for p in ["OPÇÕES", "OPCOES", "TERMO", "FUTURO", "GARANTIA"]):
             continue
 
@@ -227,7 +227,6 @@ def ler_excel_b3(arquivo_upload) -> pd.DataFrame:
             qtd = parse_numero(row.iloc[col_qtd]) if col_qtd != -1 else 0.0
             cotacao = parse_numero(row.iloc[col_preco]) if col_preco != -1 else 0.0
 
-            # Ignora qualquer ativo com saldo financeiro zerado (opções vencidas, direitos, etc.)
             if valor_atual <= 0.01:
                 continue
 
@@ -267,16 +266,39 @@ def ler_excel_b3(arquivo_upload) -> pd.DataFrame:
     )
     df_b3["Anotações"] = ""
     return df_b3
-    total_pat = df_b3["Valor Atual (R$)"].sum()
-    df_b3["Peso Atual (%)"] = ((df_b3["Valor Atual (R$)"] / total_pat) * 100).round(2) if total_pat > 0 else 0.0
-    peso_padrao = round(100.0 / len(df_b3), 2)
-    df_b3["Peso Ideal (%)"] = peso_padrao
-    df_b3["Sinal (%)"] = df_b3.apply(
-        lambda r: round((r["Peso Atual (%)"] / r["Peso Ideal (%)"]) * 100, 0) if r["Peso Ideal (%)"] > 0 else 100.0,
-        axis=1,
-    )
-    df_b3["Anotações"] = ""
-    return df_b3
+
+
+def aplicar_perfil_metas(df: pd.DataFrame, arquivo_metas) -> pd.DataFrame:
+    """Aplica pesos ideais e anotações salvos previamente em um arquivo JSON."""
+    try:
+        dados = json.load(arquivo_metas)
+        metas = dados.get("metas", {})
+        for idx, row in df.iterrows():
+            tk = row["Ativo"].upper().strip()
+            if tk in metas:
+                df.at[idx, "Peso Ideal (%)"] = float(metas[tk].get("peso_ideal", row["Peso Ideal (%)"]))
+                df.at[idx, "Anotações"] = str(metas[tk].get("anotacoes", ""))
+                if metas[tk].get("setor"):
+                    df.at[idx, "Setor"] = str(metas[tk]["setor"])
+        df["Sinal (%)"] = df.apply(
+            lambda r: round((r["Peso Atual (%)"] / r["Peso Ideal (%)"]) * 100, 0) if r["Peso Ideal (%)"] > 0 else 100.0,
+            axis=1,
+        )
+    except Exception:
+        pass
+    return df
+
+
+def exportar_perfil_metas(df: pd.DataFrame) -> str:
+    metas = {}
+    for _, row in df.iterrows():
+        tk = row["Ativo"].upper().strip()
+        metas[tk] = {
+            "peso_ideal": float(row["Peso Ideal (%)"]),
+            "anotacoes": str(row["Anotações"]),
+            "setor": str(row["Setor"]),
+        }
+    return json.dumps({"metas": metas}, ensure_ascii=False, indent=2)
 
 
 @st.cache_data(ttl=300)
@@ -473,13 +495,16 @@ if not st.session_state.spreadsheet_id and not st.session_state.modo_b3_direto:
 
     with col_op1:
         st.subheader("📤 Opção 1: Extrato Oficial da B3 (Excel)")
-        st.caption("Ideal para quem não tem a planilha Google Sheets. Baixe o extrato de **Posição** em Excel no portal `investidor.b3.com.br` e envie aqui:")
-        arquivo_b3_inicial = st.file_uploader("Arraste o arquivo posicao-....xlsx da B3:", type=["xlsx"], key="b3_init")
+        st.caption("Baixe o extrato de **Posição** em Excel no portal `investidor.b3.com.br` e envie aqui:")
+        arquivo_b3_inicial = st.file_uploader("1. Arraste o arquivo posicao-....xlsx da B3:", type=["xlsx"], key="b3_init")
+        arquivo_metas_inicial = st.file_uploader("2. (Opcional) Carregar arquivo de metas salvo (.json):", type=["json"], key="metas_init")
         if arquivo_b3_inicial is not None:
             df_lido = ler_excel_b3(arquivo_b3_inicial)
             if df_lido.empty:
                 st.error("Não foi possível identificar ativos nesse arquivo. Certifique-se de exportar a aba 'Posição' em Excel na B3.")
             else:
+                if arquivo_metas_inicial is not None:
+                    df_lido = aplicar_perfil_metas(df_lido, arquivo_metas_inicial)
                 st.session_state.df_b3_custom = df_lido
                 st.session_state.modo_b3_direto = True
                 st.rerun()
@@ -571,7 +596,6 @@ else:
             st.rerun()
         st.stop()
 
-    # Se o usuário subiu o Excel da B3 por cima da planilha, atualiza saldos e cotações dos ativos coincidentes
     if "df_b3_upload" in st.session_state and not st.session_state.df_b3_upload.empty:
         mapa_b3 = st.session_state.df_b3_upload.set_index("Ativo").to_dict("index")
         for idx, row in df_carteira.iterrows():
@@ -651,10 +675,10 @@ with col_ibov:
 if meta_info["alertas_estrategia"]:
     st.warning(" • ".join(meta_info["alertas_estrategia"]))
 
-# Se entrou apenas pelo Excel da B3, permite editar os Pesos Ideais diretamente na tela
+# Se entrou pelo Excel da B3, permite editar e salvar/carregar o arquivo de metas (.json)
 if st.session_state.modo_b3_direto:
-    with st.expander("⚖️ Definir Metas / Pesos Ideais da Carteira (Clique para ajustar)", expanded=False):
-        st.caption("Edite a coluna **Peso Ideal (%)** conforme a sua estratégia (a soma recomendada é 100%):")
+    with st.expander("⚖️ Definir e Salvar Metas / Pesos Ideais da Carteira", expanded=False):
+        st.caption("Edite a coluna **Peso Ideal (%)** conforme sua estratégia e baixe o arquivo de metas para reutilizar nos próximos meses:")
         df_editado = st.data_editor(
             st.session_state.df_b3_custom[["Classe", "Ativo", "Setor", "Valor Atual (R$)", "Cotação (R$)", "Peso Atual (%)", "Peso Ideal (%)", "Anotações"]],
             use_container_width=True,
@@ -663,13 +687,31 @@ if st.session_state.modo_b3_direto:
         )
         soma_pesos = df_editado["Peso Ideal (%)"].sum()
         st.caption(f"Soma atual dos Pesos Ideais: **{soma_pesos:.1f}%**")
-        if st.button("Aplicar Metas"):
-            df_editado["Sinal (%)"] = df_editado.apply(
-                lambda r: round((r["Peso Atual (%)"] / r["Peso Ideal (%)"]) * 100, 0) if r["Peso Ideal (%)"] > 0 else 100.0,
-                axis=1,
+
+        col_b1, col_b2, col_b3 = st.columns([1, 1, 2])
+        with col_b1:
+            if st.button("✅ Aplicar Metas na Tela", use_container_width=True):
+                df_editado["Sinal (%)"] = df_editado.apply(
+                    lambda r: round((r["Peso Atual (%)"] / r["Peso Ideal (%)"]) * 100, 0) if r["Peso Ideal (%)"] > 0 else 100.0,
+                    axis=1,
+                )
+                st.session_state.df_b3_custom = df_editado
+                st.rerun()
+        with col_b2:
+            json_metas = exportar_perfil_metas(df_editado)
+            st.download_button(
+                label="💾 Baixar Minhas Metas (.json)",
+                data=json_metas,
+                file_name="minhas_metas_aportes.json",
+                mime="application/json",
+                use_container_width=True,
             )
-            st.session_state.df_b3_custom = df_editado
-            st.rerun()
+        with col_b3:
+            arquivo_metas_topo = st.file_uploader("Carregar metas salvas (.json):", type=["json"], key="metas_topo", label_visibility="collapsed")
+            if arquivo_metas_topo is not None:
+                df_atualizado_metas = aplicar_perfil_metas(st.session_state.df_b3_custom.copy(), arquivo_metas_topo)
+                st.session_state.df_b3_custom = df_atualizado_metas
+                st.rerun()
 
 st.markdown("**Selecione a Classe de Ativos para filtrar:**")
 opcoes_botoes = ["TODAS AS CLASSES"] + todas_classes
@@ -716,7 +758,7 @@ st.divider()
 aba_sugestao, aba_equilibrio, aba_graficos = st.tabs([
     "🎯 Aporte Sugerido (Compra do Mês)",
     "⚖️ Raio-X de Equilíbrio por Ativo",
-    "📊 Gráfico por Classe",
+    "📊 Gráficos por Classe e Setor",
 ])
 
 with aba_sugestao:
@@ -824,7 +866,7 @@ with aba_graficos:
         st.plotly_chart(fig_bar, use_container_width=True)
 
     with col_g2:
-        st.subheader("Distribuição do Patrimônio (R$)")
+        st.subheader("Distribuição por Classe (R$)")
         fig_donut = px.pie(
             resumo_valores[resumo_valores["Valor Atual (R$)"] > 0],
             values="Valor Atual (R$)",
@@ -839,6 +881,37 @@ with aba_graficos:
             showlegend=False,
         )
         st.plotly_chart(fig_donut, use_container_width=True)
+
+    st.divider()
+
+    # Gráfico adicional: Distribuição por Setor na seleção atual
+    st.subheader(f"🏭 Exposição por Setor ({classe_botao})")
+    resumo_setor = (
+        df_visao_classe[df_visao_classe["Valor Atual (R$)"] > 0]
+        .groupby("Setor")[["Valor Atual (R$)", "Peso Atual (%)", "Peso Ideal (%)"]]
+        .sum()
+        .reset_index()
+        .sort_values("Valor Atual (R$)", ascending=True)
+    )
+    if not resumo_setor.empty:
+        fig_setor = px.bar(
+            resumo_setor,
+            x="Peso Atual (%)",
+            y="Setor",
+            orientation="h",
+            text=resumo_setor["Peso Atual (%)"].apply(lambda v: f"{v:.1f}%"),
+            color="Peso Atual (%)",
+            color_continuous_scale="Tealgrn",
+        )
+        fig_setor.update_traces(textposition="outside")
+        fig_setor.update_layout(
+            height=max(320, len(resumo_setor) * 32),
+            margin=dict(t=10, b=20, l=10, r=40),
+            coloraxis_showscale=False,
+            xaxis=dict(title="Participação na Carteira (%)", range=[0, resumo_setor["Peso Atual (%)"].max() * 1.2]),
+            yaxis=dict(title=""),
+        )
+        st.plotly_chart(fig_setor, use_container_width=True)
 
     st.markdown("#### Resumo Numérico por Classe")
     st.dataframe(
