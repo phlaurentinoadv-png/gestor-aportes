@@ -1,4 +1,3 @@
-import os
 import re
 import gspread
 import pandas as pd
@@ -21,7 +20,10 @@ if "ocultar_valores" not in st.session_state:
     st.session_state.ocultar_valores = False
 
 if "spreadsheet_id" not in st.session_state:
-    st.session_state.spreadsheet_id = ""
+    st.session_state.spreadsheet_id = st.query_params.get("id", "").strip()
+
+if "modo_b3_direto" not in st.session_state:
+    st.session_state.modo_b3_direto = False
 
 WORKSHEET_PATRIMONIO = "PATRIMONIO"
 WORKSHEET_ALERTAS = "Alerta de Preços"
@@ -43,7 +45,7 @@ SETORES_CONHECIDOS = {
     "SUZB3": "Commodities (Papel/Celulose)", "KLBN11": "Commodities (Papel/Celulose)",
     "GGBR4": "Commodities (Siderurgia)", "CSNA3": "Commodities (Siderurgia)",
     "FRAS3": "Indústria / Autopeças", "WEGE3": "Indústria / Bens de Capital",
-    "GRND3": "Consumo / Calçados", "ABEV3": "Consumo / Bebidas",
+    "GRND3": "Consumo / Calçados", "ABEV3": "Consumo / Bebidas", "CMIN3": "Commodities (Mineração)",
     "SYNE3": "Propriedades / Shoppings", "MULT3": "Shoppings", "IGTI11": "Shoppings",
     "BBSE3": "Seguros", "CXSE3": "Seguros", "PSSA3": "Seguros",
     "B3SA3": "Serviços Financeiros", "VIVT3": "Telecomunicações",
@@ -86,10 +88,19 @@ def obter_email_robo() -> str:
     return ""
 
 
-def parse_brl(valor: str) -> float:
-    if not valor or not isinstance(valor, str):
+def parse_numero(valor) -> float:
+    if valor is None:
         return 0.0
-    limpo = re.sub(r"[R$\s%]", "", valor).replace(".", "").replace(",", ".")
+    if isinstance(valor, (int, float)):
+        return 0.0 if pd.isna(valor) else float(valor)
+    texto = str(valor).strip()
+    if not texto or texto in {"-", "nan", "None"}:
+        return 0.0
+    limpo = re.sub(r"[R$US$\s%]", "", texto)
+    if "," in limpo and "." in limpo:
+        limpo = limpo.replace(".", "").replace(",", ".")
+    elif "," in limpo:
+        limpo = limpo.replace(",", ".")
     try:
         return float(limpo)
     except ValueError:
@@ -108,7 +119,7 @@ def fmt_pts(valor: float) -> str:
     return f"{valor:,.2f} pts".replace(",", "X").replace(".", ",").replace("X", ".")
 
 
-def inferir_setor(ativo: str, classe: str, setor_planilha: str) -> str:
+def inferir_setor(ativo: str, classe: str, setor_planilha: str = "") -> str:
     if setor_planilha and setor_planilha not in {"-", "0", "0,00"}:
         return setor_planilha
     ticker = ativo.upper().strip()
@@ -123,6 +134,115 @@ def inferir_setor(ativo: str, classe: str, setor_planilha: str) -> str:
     if "ETF" in classe:
         return "Fundo de Índice (ETF)"
     return "Diversos"
+
+
+def mapear_classe_b3(nome_aba: str, ticker: str) -> str:
+    aba = nome_aba.upper()
+    tk = ticker.upper()
+    if "TESOURO" in aba or "RENDA FIXA" in aba or "TESOURO" in tk:
+        return "RENDA FIXA"
+    if "FUNDO" in aba or "FII" in aba or (tk.endswith("11") and tk not in {"IVVB11", "BOVA11", "SMAL11", "HASH11", "NASD11"}):
+        return "FUNDOS"
+    if "ETF" in aba or tk in {"IVVB11", "BOVA11", "SMAL11", "HASH11", "NASD11"}:
+        return "ETF BRASIL"
+    if "BDR" in aba or tk.endswith("34") or tk.endswith("35"):
+        return "BDRS"
+    return "AÇÕES"
+
+
+def ler_excel_b3(arquivo_upload) -> pd.DataFrame:
+    """Lê o arquivo Excel exportado da Área do Investidor da B3 (Posição)."""
+    excel = pd.ExcelFile(arquivo_upload)
+    consolidado = {}
+
+    for aba in excel.sheet_names:
+        df_raw = excel.parse(aba, header=None)
+        if df_raw.empty:
+            continue
+
+        idx_header = None
+        for i, row in df_raw.iterrows():
+            vals = [str(v).strip().upper() for v in row.values]
+            if any("PRODUTO" in v or "CÓDIGO" in v or "CODIGO" in v for v in vals) and any("VALOR" in v or "QUANTIDADE" in v for v in vals):
+                idx_header = i
+                break
+
+        if idx_header is None:
+            continue
+
+        headers = [str(v).strip().upper() for v in df_raw.iloc[idx_header].values]
+        col_cod = next((i for i, h in enumerate(headers) if "CÓDIGO" in h or "CODIGO" in h), -1)
+        col_prod = next((i for i, h in enumerate(headers) if "PRODUTO" in h), -1)
+        col_qtd = next((i for i, h in enumerate(headers) if "QUANTIDADE" in h and "DISPON" not in h and "INDISPON" not in h), -1)
+        if col_qtd == -1:
+            col_qtd = next((i for i, h in enumerate(headers) if "QUANTIDADE" in h), -1)
+        col_preco = next((i for i, h in enumerate(headers) if "FECHAMENTO" in h or "PREÇO" in h or "PRECO" in h or "UNIT" in h), -1)
+        col_valor = next((i for i, h in enumerate(headers) if "VALOR ATUALIZADO" in h or "VALOR TOTAL" in h or "SALDO" in h), -1)
+        if col_valor == -1:
+            col_valor = next((i for i, h in enumerate(headers) if "VALOR" in h), -1)
+
+        if col_valor == -1:
+            continue
+
+        for _, row in df_raw.iloc[idx_header + 1:].iterrows():
+            raw_cod = str(row.iloc[col_cod]).strip() if col_cod != -1 else ""
+            raw_prod = str(row.iloc[col_prod]).strip() if col_prod != -1 else ""
+
+            if raw_cod and raw_cod.lower() not in {"nan", "none", "-", ""}:
+                ticker = raw_cod.split("-")[0].strip().upper()
+            elif raw_prod and raw_prod.lower() not in {"nan", "none", "-", ""}:
+                if " - " in raw_prod:
+                    parte_esq = raw_prod.split(" - ")[0].strip().upper()
+                    ticker = parte_esq if len(parte_esq) <= 10 and " " not in parte_esq else raw_prod.strip()
+                else:
+                    ticker = raw_prod.strip()
+            else:
+                continue
+
+            if any(p in ticker.upper() for p in ["TOTAL", "SUBTOTAL", "CONSOLIDADO"]):
+                continue
+
+            valor_atual = parse_numero(row.iloc[col_valor])
+            qtd = parse_numero(row.iloc[col_qtd]) if col_qtd != -1 else 0.0
+            cotacao = parse_numero(row.iloc[col_preco]) if col_preco != -1 else 0.0
+
+            if valor_atual <= 0 and qtd <= 0:
+                continue
+
+            if cotacao == 0 and qtd > 0 and valor_atual > 0:
+                cotacao = round(valor_atual / qtd, 2)
+
+            classe = mapear_classe_b3(aba, ticker)
+
+            if ticker in consolidado:
+                consolidado[ticker]["Valor Atual (R$)"] += valor_atual
+                consolidado[ticker]["Quantidade"] += qtd
+                if cotacao > 0:
+                    consolidado[ticker]["Cotação (R$)"] = cotacao
+            else:
+                consolidado[ticker] = {
+                    "Classe": classe,
+                    "Ativo": ticker,
+                    "Setor": inferir_setor(ticker, classe),
+                    "Quantidade": qtd,
+                    "Valor Atual (R$)": valor_atual,
+                    "Cotação (R$)": cotacao,
+                }
+
+    df_b3 = pd.DataFrame(list(consolidado.values()))
+    if df_b3.empty:
+        return df_b3
+
+    total_pat = df_b3["Valor Atual (R$)"].sum()
+    df_b3["Peso Atual (%)"] = ((df_b3["Valor Atual (R$)"] / total_pat) * 100).round(2) if total_pat > 0 else 0.0
+    peso_padrao = round(100.0 / len(df_b3), 2)
+    df_b3["Peso Ideal (%)"] = peso_padrao
+    df_b3["Sinal (%)"] = df_b3.apply(
+        lambda r: round((r["Peso Atual (%)"] / r["Peso Ideal (%)"]) * 100, 0) if r["Peso Ideal (%)"] > 0 else 100.0,
+        axis=1,
+    )
+    df_b3["Anotações"] = ""
+    return df_b3
 
 
 @st.cache_data(ttl=300)
@@ -145,10 +265,10 @@ def carregar_dados_planilha(spreadsheet_id: str):
     if len(linhas) > 0:
         row0 = linhas[0]
         if len(row0) > 3:
-            meta_info["dolar"] = parse_brl(row0[3])
+            meta_info["dolar"] = parse_numero(row0[3])
         for idx, cell in enumerate(row0):
             if "IBOV" in cell.upper() and idx + 1 < len(row0):
-                val_ibov = parse_brl(row0[idx + 1])
+                val_ibov = parse_numero(row0[idx + 1])
                 if val_ibov > 0:
                     meta_info["ibov"] = val_ibov
             if "ATENÇÃO" in cell.upper() or "ATENCAO" in cell.upper():
@@ -157,7 +277,7 @@ def carregar_dados_planilha(spreadsheet_id: str):
     for r_top in linhas[:4]:
         for idx, cell in enumerate(r_top):
             if "CUSTO" in cell.upper():
-                val = parse_brl(cell.split("=")[-1]) if "=" in cell else (parse_brl(r_top[idx + 1]) if idx + 1 < len(r_top) else 0.0)
+                val = parse_numero(cell.split("=")[-1]) if "=" in cell else (parse_numero(r_top[idx + 1]) if idx + 1 < len(r_top) else 0.0)
                 if val > 0:
                     meta_info["custo_total"] = val
 
@@ -203,15 +323,15 @@ def carregar_dados_planilha(spreadsheet_id: str):
         if not ativo or ativo.upper() in {"ATIVO", "TOTAL", "SUBTOTAL", "0,00", "-"}:
             continue
 
-        peso_ideal = parse_brl(row[col_peso_ideal]) if col_peso_ideal != -1 and len(row) > col_peso_ideal else 0.0
-        total = parse_brl(row[col_total]) if col_total != -1 and len(row) > col_total else 0.0
+        peso_ideal = parse_numero(row[col_peso_ideal]) if col_peso_ideal != -1 and len(row) > col_peso_ideal else 0.0
+        total = parse_numero(row[col_total]) if col_total != -1 and len(row) > col_total else 0.0
 
         if peso_ideal == 0 and total == 0:
             continue
 
-        cotacao = parse_brl(row[col_cotacao]) if col_cotacao != -1 and len(row) > col_cotacao else 0.0
-        peso_atual = parse_brl(row[col_peso_atual]) if col_peso_atual != -1 and len(row) > col_peso_atual else 0.0
-        sinal = parse_brl(row[col_sinal]) if col_sinal != -1 and len(row) > col_sinal else 0.0
+        cotacao = parse_numero(row[col_cotacao]) if col_cotacao != -1 and len(row) > col_cotacao else 0.0
+        peso_atual = parse_numero(row[col_peso_atual]) if col_peso_atual != -1 and len(row) > col_peso_atual else 0.0
+        sinal = parse_numero(row[col_sinal]) if col_sinal != -1 and len(row) > col_sinal else 0.0
         notas = row[col_notas].strip() if col_notas != -1 and len(row) > col_notas else ""
         setor_raw = row[col_setor].strip() if col_setor != -1 and len(row) > col_setor else ""
 
@@ -248,8 +368,8 @@ def carregar_dados_planilha(spreadsheet_id: str):
                     if len(r) <= max(c_at, c_teto):
                         continue
                     tk = r[c_at].strip().upper()
-                    teto = parse_brl(r[c_teto])
-                    cot_alerta = parse_brl(r[c_atual]) if c_atual != -1 and len(r) > c_atual else 0.0
+                    teto = parse_numero(r[c_teto])
+                    cot_alerta = parse_numero(r[c_atual]) if c_atual != -1 and len(r) > c_atual else 0.0
                     if tk and teto > 0:
                         alertas_lista.append({"Ativo": tk, "Preço Teto (R$)": teto, "Cotação Aba Alerta": cot_alerta})
     except Exception:
@@ -310,23 +430,39 @@ def calcular_sugestao_aporte(df_calc: pd.DataFrame, valor_aporte: float, max_ati
 oculto = st.session_state.ocultar_valores
 email_robo = obter_email_robo()
 
-# --- Tela inicial caso nenhuma planilha tenha sido conectada ainda ---
-if not st.session_state.spreadsheet_id:
+# --- Tela inicial caso nenhuma fonte tenha sido conectada ainda ---
+if not st.session_state.spreadsheet_id and not st.session_state.modo_b3_direto:
     st.markdown('<h1 translate="no">📈 Gestor Inteligente de Aportes</h1>', unsafe_allow_html=True)
-    st.info("Conecte sua planilha do Google Sheets para começar:")
-    if email_robo:
-        st.markdown("**Passo 1:** Abra sua planilha e compartilhe como **Leitor** com o e-mail abaixo:")
-        st.code(email_robo, language=None)
-    st.markdown("**Passo 2:** Cole o link completo (ou o ID) da sua planilha abaixo:")
-    link_inicial = st.text_input("Link ou ID da planilha Google Sheets:")
-    if st.button("Conectar Planilha", type="primary"):
-        id_limpo = extrair_id_planilha(link_inicial)
-        if id_limpo:
-            st.session_state.spreadsheet_id = id_limpo
-            st.rerun()
-    st.stop()
+    st.write("Escolha como deseja carregar a sua carteira de investimentos:")
 
-spreadsheet_id_atual = st.session_state.spreadsheet_id
+    col_op1, col_op2 = st.columns(2)
+
+    with col_op1:
+        st.subheader("📤 Opção 1: Extrato Oficial da B3 (Excel)")
+        st.caption("Ideal para quem não tem a planilha Google Sheets. Baixe o extrato de **Posição** em Excel no portal `investidor.b3.com.br` e envie aqui:")
+        arquivo_b3_inicial = st.file_uploader("Arraste o arquivo posicao-....xlsx da B3:", type=["xlsx"], key="b3_init")
+        if arquivo_b3_inicial is not None:
+            df_lido = ler_excel_b3(arquivo_b3_inicial)
+            if df_lido.empty:
+                st.error("Não foi possível identificar ativos nesse arquivo. Certifique-se de exportar a aba 'Posição' em Excel na B3.")
+            else:
+                st.session_state.df_b3_custom = df_lido
+                st.session_state.modo_b3_direto = True
+                st.rerun()
+
+    with col_op2:
+        st.subheader("📊 Opção 2: Planilha Google Sheets")
+        if email_robo:
+            st.caption("1. Compartilhe sua planilha como **Leitor** com:")
+            st.code(email_robo, language=None)
+        link_inicial = st.text_input("2. Cole o link ou ID da planilha Google Sheets:")
+        if st.button("Conectar Planilha", type="primary"):
+            id_limpo = extrair_id_planilha(link_inicial)
+            if id_limpo:
+                st.session_state.spreadsheet_id = id_limpo
+                st.rerun()
+
+    st.stop()
 
 # --- Barra Lateral ---
 with st.sidebar:
@@ -337,21 +473,27 @@ with st.sidebar:
         st.session_state.ocultar_valores = not st.session_state.ocultar_valores
         st.rerun()
 
-    if st.button("🔄 Atualizar Planilha Agora", use_container_width=True, type="primary"):
-        st.cache_data.clear()
-        st.rerun()
+    if st.session_state.spreadsheet_id:
+        if st.button("🔄 Atualizar Planilha Agora", use_container_width=True, type="primary"):
+            st.cache_data.clear()
+            st.rerun()
 
-    with st.expander("🔗 Trocar Planilha"):
-        if email_robo:
-            st.caption("Compartilhe como **Leitor** com:")
-            st.code(email_robo, language=None)
-        novo_link = st.text_input("Novo link ou ID:", value=spreadsheet_id_atual)
-        if st.button("Carregar Nova Planilha", use_container_width=True):
-            id_limpo = extrair_id_planilha(novo_link)
-            if id_limpo:
-                st.session_state.spreadsheet_id = id_limpo
-                st.cache_data.clear()
-                st.rerun()
+    with st.expander("📤 Atualizar Saldos via Excel da B3"):
+        st.caption("Envie o arquivo **Posição (.xlsx)** da Área do Investidor B3 para atualizar valores e cotações:")
+        arquivo_b3_side = st.file_uploader("Selecionar Excel da B3", type=["xlsx"], key="b3_side")
+        if arquivo_b3_side is not None:
+            df_b3_novo = ler_excel_b3(arquivo_b3_side)
+            if not df_b3_novo.empty:
+                st.session_state.df_b3_upload = df_b3_novo
+                st.success(f"{len(df_b3_novo)} ativos lidos da B3!")
+
+    with st.expander("🔗 Trocar Fonte / Planilha"):
+        if st.button("Voltar à tela inicial de conexão", use_container_width=True):
+            st.session_state.spreadsheet_id = ""
+            st.session_state.modo_b3_direto = False
+            st.session_state.pop("df_b3_custom", None)
+            st.session_state.pop("df_b3_upload", None)
+            st.rerun()
 
     st.divider()
 
@@ -375,22 +517,46 @@ with st.sidebar:
         value=True,
     )
 
-# --- Carregamento de Dados ---
-try:
-    df_carteira, df_alertas, meta_info = carregar_dados_planilha(spreadsheet_id_atual)
-except Exception as e:
-    st.error(
-        f"Não foi possível ler a planilha.\n\n"
-        f"Verifique se ela foi compartilhada como Leitor com **{email_robo}**.\n\n"
-        f"Detalhe técnico: {e}"
-    )
-    if st.button("Voltar e inserir outro link"):
-        st.session_state.spreadsheet_id = ""
-        st.rerun()
-    st.stop()
+# --- Carregamento e Mesclagem de Dados ---
+df_alertas = pd.DataFrame()
+meta_info = {"titulo_planilha": "Extrato Oficial B3 (Excel)", "dolar": 0.0, "ibov": 0.0, "custo_total": 0.0, "alertas_estrategia": []}
+
+if st.session_state.modo_b3_direto:
+    df_carteira = st.session_state.df_b3_custom.copy()
+else:
+    try:
+        df_carteira, df_alertas, meta_info = carregar_dados_planilha(st.session_state.spreadsheet_id)
+    except Exception as e:
+        st.error(
+            f"Não foi possível ler a planilha.\n\n"
+            f"Verifique se ela foi compartilhada como Leitor com **{email_robo}**.\n\n"
+            f"Detalhe técnico: {e}"
+        )
+        if st.button("Voltar"):
+            st.session_state.spreadsheet_id = ""
+            st.rerun()
+        st.stop()
+
+    # Se o usuário subiu o Excel da B3 por cima da planilha, atualiza saldos e cotações dos ativos coincidentes
+    if "df_b3_upload" in st.session_state and not st.session_state.df_b3_upload.empty:
+        mapa_b3 = st.session_state.df_b3_upload.set_index("Ativo").to_dict("index")
+        for idx, row in df_carteira.iterrows():
+            tk = row["Ativo"].upper().strip()
+            if tk in mapa_b3:
+                df_carteira.at[idx, "Valor Atual (R$)"] = mapa_b3[tk]["Valor Atual (R$)"]
+                if mapa_b3[tk]["Cotação (R$)"] > 0:
+                    df_carteira.at[idx, "Cotação (R$)"] = mapa_b3[tk]["Cotação (R$)"]
+        total_atualizado = df_carteira["Valor Atual (R$)"].sum()
+        if total_atualizado > 0:
+            df_carteira["Peso Atual (%)"] = ((df_carteira["Valor Atual (R$)"] / total_atualizado) * 100).round(2)
+            df_carteira["Sinal (%)"] = df_carteira.apply(
+                lambda r: round((r["Peso Atual (%)"] / r["Peso Ideal (%)"]) * 100, 0) if r["Peso Ideal (%)"] > 0 else 100.0,
+                axis=1,
+            )
+        meta_info["titulo_planilha"] += " + Saldos B3"
 
 if df_carteira.empty:
-    st.warning("Nenhum ativo encontrado na aba PATRIMONIO desta planilha.")
+    st.warning("Nenhum ativo encontrado na carteira.")
     st.stop()
 
 todas_classes = sorted(df_carteira["Classe"].unique().tolist())
@@ -440,7 +606,7 @@ with st.sidebar:
 col_titulo, col_dolar, col_ibov = st.columns([3, 1, 1])
 with col_titulo:
     st.markdown('<h1 translate="no">📈 Gestor Inteligente de Aportes</h1>', unsafe_allow_html=True)
-    st.caption(f"Planilha conectada: **{meta_info['titulo_planilha']}**")
+    st.caption(f"Fonte conectada: **{meta_info['titulo_planilha']}**")
 with col_dolar:
     if meta_info["dolar"] > 0:
         st.metric("💵 Dólar Comercial", fmt_brl(meta_info["dolar"]), "Tempo real (Planilha)")
@@ -450,6 +616,26 @@ with col_ibov:
 
 if meta_info["alertas_estrategia"]:
     st.warning(" • ".join(meta_info["alertas_estrategia"]))
+
+# Se entrou apenas pelo Excel da B3, permite editar os Pesos Ideais diretamente na tela
+if st.session_state.modo_b3_direto:
+    with st.expander("⚖️ Definir Metas / Pesos Ideais da Carteira (Clique para ajustar)", expanded=False):
+        st.caption("Edite a coluna **Peso Ideal (%)** conforme a sua estratégia (a soma recomendada é 100%):")
+        df_editado = st.data_editor(
+            st.session_state.df_b3_custom[["Classe", "Ativo", "Setor", "Valor Atual (R$)", "Cotação (R$)", "Peso Atual (%)", "Peso Ideal (%)", "Anotações"]],
+            use_container_width=True,
+            hide_index=True,
+            disabled=["Classe", "Ativo", "Valor Atual (R$)", "Peso Atual (%)"],
+        )
+        soma_pesos = df_editado["Peso Ideal (%)"].sum()
+        st.caption(f"Soma atual dos Pesos Ideais: **{soma_pesos:.1f}%**")
+        if st.button("Aplicar Metas"):
+            df_editado["Sinal (%)"] = df_editado.apply(
+                lambda r: round((r["Peso Atual (%)"] / r["Peso Ideal (%)"]) * 100, 0) if r["Peso Ideal (%)"] > 0 else 100.0,
+                axis=1,
+            )
+            st.session_state.df_b3_custom = df_editado
+            st.rerun()
 
 st.markdown("**Selecione a Classe de Ativos para filtrar:**")
 opcoes_botoes = ["TODAS AS CLASSES"] + todas_classes
