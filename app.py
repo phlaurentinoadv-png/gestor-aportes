@@ -150,12 +150,33 @@ def mapear_classe_b3(nome_aba: str, ticker: str) -> str:
     return "AÇÕES"
 
 
+def traduzir_codigo_b3(ticker: str, raw_prod: str) -> str:
+    tk = ticker.upper().strip()
+    prod = raw_prod.upper().strip()
+    # Traduz códigos ISIN do Tesouro Direto para nomes legíveis
+    if tk.startswith("BRSTNCNTB"):
+        return f"TESOURO IPCA+ ({tk[-4:]})"
+    if tk.startswith("BRSTNCNTF"):
+        return f"TESOURO PREFIXADO ({tk[-4:]})"
+    if tk.startswith("BRSTNCLTN"):
+        return f"TESOURO PREFIXADO LTN ({tk[-4:]})"
+    if tk.startswith("BRSTNCLF"):
+        return f"TESOURO SELIC ({tk[-4:]})"
+    if "TESOURO" in prod:
+        return prod.split(" - ")[-1].strip() if " - " in prod else prod
+    return tk
+
+
 def ler_excel_b3(arquivo_upload) -> pd.DataFrame:
-    """Lê o arquivo Excel exportado da Área do Investidor da B3 (Posição)."""
+    """Lê o arquivo Excel exportado da Área do Investidor da B3 (Posição), ignorando itens zerados."""
     excel = pd.ExcelFile(arquivo_upload)
     consolidado = {}
 
     for aba in excel.sheet_names:
+        # Ignora abas de derivativos/opções/empréstimos se existirem separadas
+        if any(p in aba.upper() for p in ["OPÇÕES", "OPCOES", "TERMO", "FUTURO", "GARANTIA"]):
+            continue
+
         df_raw = excel.parse(aba, header=None)
         if df_raw.empty:
             continue
@@ -189,25 +210,28 @@ def ler_excel_b3(arquivo_upload) -> pd.DataFrame:
             raw_prod = str(row.iloc[col_prod]).strip() if col_prod != -1 else ""
 
             if raw_cod and raw_cod.lower() not in {"nan", "none", "-", ""}:
-                ticker = raw_cod.split("-")[0].strip().upper()
+                ticker_bruto = raw_cod.split("-")[0].strip().upper()
             elif raw_prod and raw_prod.lower() not in {"nan", "none", "-", ""}:
                 if " - " in raw_prod:
                     parte_esq = raw_prod.split(" - ")[0].strip().upper()
-                    ticker = parte_esq if len(parte_esq) <= 10 and " " not in parte_esq else raw_prod.strip()
+                    ticker_bruto = parte_esq if len(parte_esq) <= 12 and " " not in parte_esq else raw_prod.strip()
                 else:
-                    ticker = raw_prod.strip()
+                    ticker_bruto = raw_prod.strip()
             else:
                 continue
 
-            if any(p in ticker.upper() for p in ["TOTAL", "SUBTOTAL", "CONSOLIDADO"]):
+            if any(p in ticker_bruto.upper() for p in ["TOTAL", "SUBTOTAL", "CONSOLIDADO"]):
                 continue
 
             valor_atual = parse_numero(row.iloc[col_valor])
             qtd = parse_numero(row.iloc[col_qtd]) if col_qtd != -1 else 0.0
             cotacao = parse_numero(row.iloc[col_preco]) if col_preco != -1 else 0.0
 
-            if valor_atual <= 0 and qtd <= 0:
+            # Ignora qualquer ativo com saldo financeiro zerado (opções vencidas, direitos, etc.)
+            if valor_atual <= 0.01:
                 continue
+
+            ticker = traduzir_codigo_b3(ticker_bruto, raw_prod)
 
             if cotacao == 0 and qtd > 0 and valor_atual > 0:
                 cotacao = round(valor_atual / qtd, 2)
@@ -233,6 +257,16 @@ def ler_excel_b3(arquivo_upload) -> pd.DataFrame:
     if df_b3.empty:
         return df_b3
 
+    total_pat = df_b3["Valor Atual (R$)"].sum()
+    df_b3["Peso Atual (%)"] = ((df_b3["Valor Atual (R$)"] / total_pat) * 100).round(2) if total_pat > 0 else 0.0
+    peso_padrao = round(100.0 / len(df_b3), 2)
+    df_b3["Peso Ideal (%)"] = peso_padrao
+    df_b3["Sinal (%)"] = df_b3.apply(
+        lambda r: round((r["Peso Atual (%)"] / r["Peso Ideal (%)"]) * 100, 0) if r["Peso Ideal (%)"] > 0 else 100.0,
+        axis=1,
+    )
+    df_b3["Anotações"] = ""
+    return df_b3
     total_pat = df_b3["Valor Atual (R$)"].sum()
     df_b3["Peso Atual (%)"] = ((df_b3["Valor Atual (R$)"] / total_pat) * 100).round(2) if total_pat > 0 else 0.0
     peso_padrao = round(100.0 / len(df_b3), 2)
