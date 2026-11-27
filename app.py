@@ -1,0 +1,634 @@
+import os
+import re
+import gspread
+import pandas as pd
+import plotly.express as px
+import plotly.graph_objects as go
+import streamlit as st
+from google.oauth2.service_account import Credentials
+
+# --- Configuração da Página ---
+st.set_page_config(
+    page_title="Gestor Inteligente de Aportes",
+    page_icon="📈",
+    layout="wide",
+    initial_sidebar_state="expanded",
+)
+
+st.markdown('<meta name="google" content="notranslate">', unsafe_allow_html=True)
+
+if "ocultar_valores" not in st.session_state:
+    st.session_state.ocultar_valores = False
+
+if "spreadsheet_id" not in st.session_state:
+    st.session_state.spreadsheet_id = ""
+
+WORKSHEET_PATRIMONIO = "PATRIMONIO"
+WORKSHEET_ALERTAS = "Alerta de Preços"
+
+CLASSES_VALIDAS = [
+    "AÇÕES", "ACOES", "FUNDOS", "STOCKS", "REITS",
+    "ETF EUA", "RENDA FIXA", "OUTROS", "CX BRASIL", "CX EXTERIOR"
+]
+
+SETORES_CONHECIDOS = {
+    "ITUB3": "Bancos", "ITUB4": "Bancos", "ABCB4": "Bancos", "BBAS3": "Bancos",
+    "BBDC3": "Bancos", "BBDC4": "Bancos", "SANB11": "Bancos", "BRSR6": "Bancos",
+    "ITSA4": "Holding / Bancos",
+    "EGIE3": "Energia Elétrica", "TAEE11": "Energia Elétrica", "CPLE6": "Energia Elétrica",
+    "TRPL4": "Energia Elétrica", "CMIG4": "Energia Elétrica", "ENGI11": "Energia Elétrica",
+    "SAPR11": "Saneamento", "SBSP3": "Saneamento", "CSMG3": "Saneamento",
+    "VALE3": "Commodities (Mineração)", "PETR4": "Commodities (Petróleo)",
+    "PETR3": "Commodities (Petróleo)", "PRIO3": "Commodities (Petróleo)",
+    "SUZB3": "Commodities (Papel/Celulose)", "KLBN11": "Commodities (Papel/Celulose)",
+    "GGBR4": "Commodities (Siderurgia)", "CSNA3": "Commodities (Siderurgia)",
+    "FRAS3": "Indústria / Autopeças", "WEGE3": "Indústria / Bens de Capital",
+    "GRND3": "Consumo / Calçados", "ABEV3": "Consumo / Bebidas",
+    "SYNE3": "Propriedades / Shoppings", "MULT3": "Shoppings", "IGTI11": "Shoppings",
+    "BBSE3": "Seguros", "CXSE3": "Seguros", "PSSA3": "Seguros",
+    "B3SA3": "Serviços Financeiros", "VIVT3": "Telecomunicações",
+    "KO": "Consumo / Bebidas", "PEP": "Consumo / Alimentos", "PG": "Consumo Básico",
+    "JNJ": "Saúde / Farmacêutica", "AAPL": "Tecnologia", "MSFT": "Tecnologia",
+    "GOOGL": "Tecnologia", "NVDA": "Tecnologia / Semicondutores",
+    "ENPH": "Energia Solar / Tecnologia",
+    "PLD": "Logística / Galpões", "STAG": "Logística / Galpões",
+    "O": "Varejo / Renda Mensal", "AMT": "Torres / Infraestrutura",
+    "HGLG11": "FII Logística", "XPLG11": "FII Logística", "BTLG11": "FII Logística",
+    "KNRI11": "FII Híbrido", "MXRF11": "FII Papel", "KNCR11": "FII Papel",
+    "HGRU11": "FII Renda Urbana", "VISC11": "FII Shoppings", "XPML11": "FII Shoppings",
+    "IVVB11": "ETF S&P 500", "VOO": "ETF S&P 500", "QQQ": "ETF Tecnologia (Nasdaq)",
+}
+
+
+def extrair_id_planilha(texto: str) -> str:
+    texto = texto.strip()
+    match = re.search(r"/d/([a-zA-Z0-9-_]+)", texto)
+    if match:
+        return match.group(1)
+    return texto
+
+
+def obter_credenciais():
+    scopes = [
+        "https://www.googleapis.com/auth/spreadsheets",
+        "https://www.googleapis.com/auth/drive",
+    ]
+    if "gcp_service_account" in st.secrets:
+        return Credentials.from_service_account_info(
+            dict(st.secrets["gcp_service_account"]), scopes=scopes
+        )
+    return Credentials.from_service_account_file("credenciais.json", scopes=scopes)
+
+
+def obter_email_robo() -> str:
+    if "gcp_service_account" in st.secrets:
+        return st.secrets["gcp_service_account"].get("client_email", "")
+    return ""
+
+
+def parse_brl(valor: str) -> float:
+    if not valor or not isinstance(valor, str):
+        return 0.0
+    limpo = re.sub(r"[R$\s%]", "", valor).replace(".", "").replace(",", ".")
+    try:
+        return float(limpo)
+    except ValueError:
+        return 0.0
+
+
+def fmt_brl(valor: float) -> str:
+    return f"R$ {valor:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def fmt_usd(valor: float) -> str:
+    return f"US$ {valor:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def fmt_pts(valor: float) -> str:
+    return f"{valor:,.2f} pts".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def inferir_setor(ativo: str, classe: str, setor_planilha: str) -> str:
+    if setor_planilha and setor_planilha not in {"-", "0", "0,00"}:
+        return setor_planilha
+    ticker = ativo.upper().strip()
+    if ticker in SETORES_CONHECIDOS:
+        return SETORES_CONHECIDOS[ticker]
+    if "IPCA" in ticker or "SELIC" in ticker or "TESOURO" in ticker or classe == "RENDA FIXA":
+        return "Tesouro Direto / Renda Fixa"
+    if classe == "FUNDOS":
+        return "Fundo Imobiliário (FII)"
+    if classe == "REITS":
+        return "Real Estate (EUA)"
+    if "ETF" in classe:
+        return "Fundo de Índice (ETF)"
+    return "Diversos"
+
+
+@st.cache_data(ttl=300)
+def carregar_dados_planilha(spreadsheet_id: str):
+    creds = obter_credenciais()
+    client = gspread.authorize(creds)
+    spreadsheet = client.open_by_key(spreadsheet_id)
+
+    sheet_pat = spreadsheet.worksheet(WORKSHEET_PATRIMONIO)
+    linhas = sheet_pat.get_all_values()
+
+    meta_info = {
+        "titulo_planilha": spreadsheet.title,
+        "dolar": 0.0,
+        "ibov": 0.0,
+        "custo_total": 0.0,
+        "alertas_estrategia": [],
+    }
+
+    if len(linhas) > 0:
+        row0 = linhas[0]
+        if len(row0) > 3:
+            meta_info["dolar"] = parse_brl(row0[3])
+        for idx, cell in enumerate(row0):
+            if "IBOV" in cell.upper() and idx + 1 < len(row0):
+                val_ibov = parse_brl(row0[idx + 1])
+                if val_ibov > 0:
+                    meta_info["ibov"] = val_ibov
+            if "ATENÇÃO" in cell.upper() or "ATENCAO" in cell.upper():
+                meta_info["alertas_estrategia"].append(cell.strip())
+
+    for r_top in linhas[:4]:
+        for idx, cell in enumerate(r_top):
+            if "CUSTO" in cell.upper():
+                val = parse_brl(cell.split("=")[-1]) if "=" in cell else (parse_brl(r_top[idx + 1]) if idx + 1 < len(r_top) else 0.0)
+                if val > 0:
+                    meta_info["custo_total"] = val
+
+    idx_header = next(
+        (i for i, row in enumerate(linhas) if any("ATIVO" in c.upper() for c in row) and any("PESO IDEAL" in c.upper() for c in row)),
+        None
+    )
+    if idx_header is None:
+        return pd.DataFrame(), pd.DataFrame(), meta_info
+
+    headers = [h.strip().upper() for h in linhas[idx_header]]
+
+    def achar_col(termo):
+        for idx, h in enumerate(headers):
+            if termo in h:
+                return idx
+        return -1
+
+    col_ativo = achar_col("ATIVO")
+    col_setor = achar_col("SETOR") if achar_col("SETOR") != -1 else achar_col("SEGMENTO")
+    col_total = achar_col("TOTAL")
+    col_cotacao = achar_col("COTAÇÃO") if achar_col("COTAÇÃO") != -1 else achar_col("COTACAO")
+    col_peso_atual = achar_col("PESO ATUAL")
+    col_peso_ideal = achar_col("PESO IDEAL")
+    col_sinal = achar_col("SINAL")
+    col_notas = achar_col("ANOTA")
+
+    registros = []
+    classe_atual = None
+
+    for row in linhas[idx_header + 1:]:
+        texto_inicio = " ".join(c.strip().upper() for c in row[:4])
+
+        for c in CLASSES_VALIDAS:
+            if c in texto_inicio:
+                classe_atual = "AÇÕES" if c == "ACOES" else c
+                break
+
+        if not classe_atual or col_ativo == -1 or len(row) <= col_ativo:
+            continue
+
+        ativo = row[col_ativo].strip()
+        if not ativo or ativo.upper() in {"ATIVO", "TOTAL", "SUBTOTAL", "0,00", "-"}:
+            continue
+
+        peso_ideal = parse_brl(row[col_peso_ideal]) if col_peso_ideal != -1 and len(row) > col_peso_ideal else 0.0
+        total = parse_brl(row[col_total]) if col_total != -1 and len(row) > col_total else 0.0
+
+        if peso_ideal == 0 and total == 0:
+            continue
+
+        cotacao = parse_brl(row[col_cotacao]) if col_cotacao != -1 and len(row) > col_cotacao else 0.0
+        peso_atual = parse_brl(row[col_peso_atual]) if col_peso_atual != -1 and len(row) > col_peso_atual else 0.0
+        sinal = parse_brl(row[col_sinal]) if col_sinal != -1 and len(row) > col_sinal else 0.0
+        notas = row[col_notas].strip() if col_notas != -1 and len(row) > col_notas else ""
+        setor_raw = row[col_setor].strip() if col_setor != -1 and len(row) > col_setor else ""
+
+        registros.append({
+            "Classe": classe_atual,
+            "Ativo": ativo,
+            "Setor": inferir_setor(ativo, classe_atual, setor_raw),
+            "Valor Atual (R$)": total,
+            "Cotação (R$)": cotacao,
+            "Peso Atual (%)": peso_atual,
+            "Peso Ideal (%)": peso_ideal,
+            "Sinal (%)": sinal,
+            "Anotações": notas,
+        })
+
+    df_carteira = pd.DataFrame(registros)
+
+    alertas_lista = []
+    try:
+        sheet_alertas = spreadsheet.worksheet(WORKSHEET_ALERTAS)
+        linhas_alerta = sheet_alertas.get_all_values()
+        idx_h_alerta = next(
+            (i for i, r in enumerate(linhas_alerta) if any("ATIVO" in c.upper() or "TICKER" in c.upper() for c in r)),
+            None
+        )
+        if idx_h_alerta is not None:
+            h_alerta = [c.strip().upper() for c in linhas_alerta[idx_h_alerta]]
+            c_at = next((i for i, h in enumerate(h_alerta) if "ATIVO" in h or "TICKER" in h), -1)
+            c_teto = next((i for i, h in enumerate(h_alerta) if "TETO" in h or "ALVO" in h or "MÁX" in h or "MAX" in h), -1)
+            c_atual = next((i for i, h in enumerate(h_alerta) if "ATUAL" in h or "COTA" in h or "PREÇO" in h or "PRECO" in h), -1)
+
+            if c_at != -1 and c_teto != -1:
+                for r in linhas_alerta[idx_h_alerta + 1:]:
+                    if len(r) <= max(c_at, c_teto):
+                        continue
+                    tk = r[c_at].strip().upper()
+                    teto = parse_brl(r[c_teto])
+                    cot_alerta = parse_brl(r[c_atual]) if c_atual != -1 and len(r) > c_atual else 0.0
+                    if tk and teto > 0:
+                        alertas_lista.append({"Ativo": tk, "Preço Teto (R$)": teto, "Cotação Aba Alerta": cot_alerta})
+    except Exception:
+        pass
+
+    df_alertas = pd.DataFrame(alertas_lista)
+    return df_carteira, df_alertas, meta_info
+
+
+def preparar_dados_equilibrio(df: pd.DataFrame, valor_aporte: float):
+    patrimonio_atual = df["Valor Atual (R$)"].sum()
+    patrimonio_futuro = patrimonio_atual + valor_aporte
+
+    df_calc = df.copy()
+    df_calc["Bloqueado"] = df_calc["Anotações"].str.lower().str.contains("não aportar|nao aportar", na=False)
+    df_calc["Meta Equilíbrio (R$)"] = patrimonio_futuro * (df_calc["Peso Ideal (%)"] / 100.0)
+    df_calc["Diferença Equilíbrio (R$)"] = df_calc["Meta Equilíbrio (R$)"] - df_calc["Valor Atual (R$)"]
+    df_calc["Déficit (R$)"] = df_calc["Diferença Equilíbrio (R$)"].clip(lower=0)
+
+    def status_texto(row):
+        if row["Bloqueado"]:
+            return "⛔ Não aportar"
+        if row["Diferença Equilíbrio (R$)"] > 10:
+            return f"🟢 Comprar ({fmt_brl(row['Diferença Equilíbrio (R$)'])})"
+        elif row["Diferença Equilíbrio (R$)"] < -10:
+            return f"🟡 Acima do ideal ({fmt_brl(abs(row['Diferença Equilíbrio (R$)']))})"
+        return "✅ Equilibrado"
+
+    df_calc["Ação para Equilíbrio"] = df_calc.apply(status_texto, axis=1)
+    return df_calc
+
+
+def calcular_sugestao_aporte(df_calc: pd.DataFrame, valor_aporte: float, max_ativos: int, classes_selecionadas: list, apenas_cota_inteira: bool):
+    elegiveis = df_calc[
+        (~df_calc["Bloqueado"])
+        & (df_calc["Classe"].isin(classes_selecionadas))
+        & (df_calc["Déficit (R$)"] > 0)
+        & (df_calc["Peso Ideal (%)"] > 0)
+    ].copy()
+
+    if apenas_cota_inteira:
+        elegiveis = elegiveis[(elegiveis["Cotação (R$)"] == 0) | (elegiveis["Cotação (R$)"] <= valor_aporte)]
+
+    selecionados = elegiveis.sort_values(by=["Sinal (%)", "Déficit (R$)"], ascending=[True, False]).head(max_ativos)
+
+    if selecionados.empty:
+        return selecionados
+
+    soma_deficit = selecionados["Déficit (R$)"].sum()
+    selecionados["Aporte Sugerido (R$)"] = ((selecionados["Déficit (R$)"] / soma_deficit) * valor_aporte).round(2)
+    selecionados["Qtd Estimada"] = selecionados.apply(
+        lambda r: int(r["Aporte Sugerido (R$)"] // r["Cotação (R$)"]) if r["Cotação (R$)"] > 0 else 1,
+        axis=1,
+    )
+    return selecionados
+
+
+oculto = st.session_state.ocultar_valores
+email_robo = obter_email_robo()
+
+# --- Tela inicial caso nenhuma planilha tenha sido conectada ainda ---
+if not st.session_state.spreadsheet_id:
+    st.markdown('<h1 translate="no">📈 Gestor Inteligente de Aportes</h1>', unsafe_allow_html=True)
+    st.info("Conecte sua planilha do Google Sheets para começar:")
+    if email_robo:
+        st.markdown("**Passo 1:** Abra sua planilha e compartilhe como **Leitor** com o e-mail abaixo:")
+        st.code(email_robo, language=None)
+    st.markdown("**Passo 2:** Cole o link completo (ou o ID) da sua planilha abaixo:")
+    link_inicial = st.text_input("Link ou ID da planilha Google Sheets:")
+    if st.button("Conectar Planilha", type="primary"):
+        id_limpo = extrair_id_planilha(link_inicial)
+        if id_limpo:
+            st.session_state.spreadsheet_id = id_limpo
+            st.rerun()
+    st.stop()
+
+spreadsheet_id_atual = st.session_state.spreadsheet_id
+
+# --- Barra Lateral ---
+with st.sidebar:
+    st.header("⚙️ Controles do Aporte")
+
+    rotulo_olho = "👁️ Mostrar Patrimônio" if oculto else "🙈 Ocultar Patrimônio"
+    if st.button(rotulo_olho, use_container_width=True):
+        st.session_state.ocultar_valores = not st.session_state.ocultar_valores
+        st.rerun()
+
+    if st.button("🔄 Atualizar Planilha Agora", use_container_width=True, type="primary"):
+        st.cache_data.clear()
+        st.rerun()
+
+    with st.expander("🔗 Trocar Planilha"):
+        if email_robo:
+            st.caption("Compartilhe como **Leitor** com:")
+            st.code(email_robo, language=None)
+        novo_link = st.text_input("Novo link ou ID:", value=spreadsheet_id_atual)
+        if st.button("Carregar Nova Planilha", use_container_width=True):
+            id_limpo = extrair_id_planilha(novo_link)
+            if id_limpo:
+                st.session_state.spreadsheet_id = id_limpo
+                st.cache_data.clear()
+                st.rerun()
+
+    st.divider()
+
+    valor_aporte = st.number_input(
+        "💰 Quanto vai aportar hoje? (R$)",
+        min_value=50.0,
+        value=5000.0,
+        step=100.0,
+        format="%.2f",
+    )
+
+    max_ativos = st.slider(
+        "🎯 Dividir aporte em quantos ativos?",
+        min_value=1,
+        max_value=12,
+        value=5,
+    )
+
+    apenas_acessiveis = st.checkbox(
+        "Ignorar ativos com cotação maior que o aporte",
+        value=True,
+    )
+
+# --- Carregamento de Dados ---
+try:
+    df_carteira, df_alertas, meta_info = carregar_dados_planilha(spreadsheet_id_atual)
+except Exception as e:
+    st.error(
+        f"Não foi possível ler a planilha.\n\n"
+        f"Verifique se ela foi compartilhada como Leitor com **{email_robo}**.\n\n"
+        f"Detalhe técnico: {e}"
+    )
+    if st.button("Voltar e inserir outro link"):
+        st.session_state.spreadsheet_id = ""
+        st.rerun()
+    st.stop()
+
+if df_carteira.empty:
+    st.warning("Nenhum ativo encontrado na aba PATRIMONIO desta planilha.")
+    st.stop()
+
+todas_classes = sorted(df_carteira["Classe"].unique().tolist())
+
+# --- Cruzamento com Preço Teto ---
+ativos_oportunidade = pd.DataFrame()
+if not df_alertas.empty:
+    df_merge = pd.merge(
+        df_carteira[["Ativo", "Classe", "Setor", "Cotação (R$)", "Sinal (%)", "Anotações"]],
+        df_alertas,
+        on="Ativo",
+        how="inner",
+    )
+    df_merge["Preço Atual"] = df_merge.apply(
+        lambda r: r["Cotação (R$)"] if r["Cotação (R$)"] > 0 else r["Cotação Aba Alerta"], axis=1
+    )
+    df_merge = df_merge[
+        (df_merge["Preço Atual"] > 0)
+        & (df_merge["Preço Atual"] <= df_merge["Preço Teto (R$)"])
+        & (~df_merge["Anotações"].str.lower().str.contains("não aportar|nao aportar", na=False))
+    ].copy()
+
+    if not df_merge.empty:
+        df_merge["Margem (%)"] = ((df_merge["Preço Teto (R$)"] - df_merge["Preço Atual"]) / df_merge["Preço Teto (R$)"]) * 100
+        ativos_oportunidade = df_merge.sort_values(by="Margem (%)", ascending=False)
+
+with st.sidebar:
+    if meta_info["dolar"] > 0:
+        aporte_usd = valor_aporte / meta_info["dolar"]
+        st.caption(f"💵 Equivalente em câmbio hoje: **{fmt_usd(aporte_usd)}**")
+
+    st.divider()
+    st.subheader("🔔 Alertas de Compra")
+    st.caption("Ativos abaixo do Preço-Teto recomendado:")
+
+    if ativos_oportunidade.empty:
+        st.info("Nenhum ativo abaixo do preço-teto no momento.")
+    else:
+        for _, item in ativos_oportunidade.iterrows():
+            st.success(
+                f"**{item['Ativo']}** ({item['Setor']})\n\n"
+                f"Atual: **{fmt_brl(item['Preço Atual'])}** | Teto: {fmt_brl(item['Preço Teto (R$)'])}\n\n"
+                f"Desconto: **{item['Margem (%)']:.1f}%** abaixo do teto"
+            )
+
+# --- Cabeçalho e Indicadores de Mercado ---
+col_titulo, col_dolar, col_ibov = st.columns([3, 1, 1])
+with col_titulo:
+    st.markdown('<h1 translate="no">📈 Gestor Inteligente de Aportes</h1>', unsafe_allow_html=True)
+    st.caption(f"Planilha conectada: **{meta_info['titulo_planilha']}**")
+with col_dolar:
+    if meta_info["dolar"] > 0:
+        st.metric("💵 Dólar Comercial", fmt_brl(meta_info["dolar"]), "Tempo real (Planilha)")
+with col_ibov:
+    if meta_info["ibov"] > 0:
+        st.metric("🇧🇷 Ibovespa (IBOV)", fmt_pts(meta_info["ibov"]), "Tempo real (Planilha)")
+
+if meta_info["alertas_estrategia"]:
+    st.warning(" • ".join(meta_info["alertas_estrategia"]))
+
+st.markdown("**Selecione a Classe de Ativos para filtrar:**")
+opcoes_botoes = ["TODAS AS CLASSES"] + todas_classes
+classe_botao = st.radio(
+    "Filtro rápido de classe",
+    options=opcoes_botoes,
+    horizontal=True,
+    label_visibility="collapsed",
+)
+
+classes_filtradas = todas_classes if classe_botao == "TODAS AS CLASSES" else [classe_botao]
+
+df_equilibrio = preparar_dados_equilibrio(df_carteira, valor_aporte)
+df_visao_classe = df_equilibrio[df_equilibrio["Classe"].isin(classes_filtradas)]
+
+patrimonio_filtrado = df_visao_classe["Valor Atual (R$)"].sum()
+deficit_classe = df_visao_classe[~df_visao_classe["Bloqueado"]]["Déficit (R$)"].sum()
+mais_atrasado = df_visao_classe[~df_visao_classe["Bloqueado"]].sort_values("Sinal (%)")
+
+m1, m2, m3 = st.columns(3)
+
+valor_pat_exibir = "R$ ••••••" if oculto else fmt_brl(patrimonio_filtrado)
+if classe_botao == "TODAS AS CLASSES" and meta_info["custo_total"] > 0:
+    lucro_geral = patrimonio_filtrado - meta_info["custo_total"]
+    pct_lucro = (lucro_geral / meta_info["custo_total"]) * 100
+    sub_pat_exibir = f"•••••• ({pct_lucro:+.1f}% vs. custo)" if oculto else f"{fmt_brl(lucro_geral)} ({pct_lucro:+.1f}% vs. custo)"
+else:
+    sub_pat_exibir = f"{len(df_visao_classe)} ativos"
+
+m1.metric(f"Patrimônio ({classe_botao})", valor_pat_exibir, sub_pat_exibir)
+
+valor_def_exibir = "R$ ••••••" if oculto else fmt_brl(deficit_classe)
+m2.metric("Necessário para Equilíbrio", valor_def_exibir, "Soma do déficit da seleção")
+
+if not mais_atrasado.empty:
+    top_ativo = mais_atrasado.iloc[0]
+    sinal_fmt = f"{top_ativo['Sinal (%)']:.0f}%"
+    falta_fmt = fmt_brl(top_ativo["Déficit (R$)"])
+    m3.metric("Mais Atrasado na Seleção", top_ativo["Ativo"], f"Sinal: {sinal_fmt} | Falta {falta_fmt}")
+
+st.divider()
+
+# --- Abas de Navegação ---
+aba_sugestao, aba_equilibrio, aba_graficos = st.tabs([
+    "🎯 Aporte Sugerido (Compra do Mês)",
+    "⚖️ Raio-X de Equilíbrio por Ativo",
+    "📊 Gráfico por Classe",
+])
+
+with aba_sugestao:
+    sugestao = calcular_sugestao_aporte(
+        df_equilibrio, valor_aporte, max_ativos, classes_filtradas, apenas_acessiveis
+    )
+
+    if sugestao.empty:
+        st.info("Nenhum ativo com déficit encontrado nessa classe para o valor informado.")
+    else:
+        st.subheader(f"✨ Divisão Sugerida para {fmt_brl(valor_aporte)} ({classe_botao})")
+
+        cols_cards = st.columns(min(len(sugestao), 4))
+        for idx, (_, row) in enumerate(sugestao.head(4).iterrows()):
+            with cols_cards[idx]:
+                st.success(
+                    f"**{row['Ativo']}** • *{row['Setor']}*\n\n"
+                    f"### {fmt_brl(row['Aporte Sugerido (R$)'])}\n"
+                    f"Qtd: **{row['Qtd Estimada']} un.** | Cotação: {fmt_brl(row['Cotação (R$)'])}"
+                )
+
+        st.markdown("#### Detalhamento Completo da Ordem")
+        st.dataframe(
+            sugestao[[
+                "Classe", "Ativo", "Setor", "Sinal (%)", "Peso Atual (%)",
+                "Peso Ideal (%)", "Déficit (R$)", "Aporte Sugerido (R$)", "Qtd Estimada"
+            ]],
+            use_container_width=True,
+            hide_index=True,
+            column_config={
+                "Sinal (%)": st.column_config.ProgressColumn("Sinal (%)", format="%d%%", min_value=0, max_value=150),
+                "Peso Atual (%)": st.column_config.NumberColumn(format="%.2f%%"),
+                "Peso Ideal (%)": st.column_config.NumberColumn(format="%.2f%%"),
+                "Déficit (R$)": st.column_config.NumberColumn("Falta p/ Equilíbrio", format="R$ %.2f"),
+                "Aporte Sugerido (R$)": st.column_config.NumberColumn("⭐ Aporte Sugerido", format="R$ %.2f"),
+                "Qtd Estimada": st.column_config.NumberColumn(format="%d un."),
+            },
+        )
+
+        csv = sugestao.to_csv(index=False, sep=";", decimal=",").encode("utf-8-sig")
+        st.download_button(
+            label="📥 Baixar Lista de Compras (CSV)",
+            data=csv,
+            file_name="aporte_sugerido.csv",
+            mime="text/csv",
+        )
+
+with aba_equilibrio:
+    st.subheader(f"⚖️ O que fazer para equilibrar: {classe_botao}")
+    st.caption("Veja todos os ativos que você possui nessa categoria, o setor, o peso atual vs. ideal e exatamente quanto falta aportar em cada um.")
+
+    df_exibir = df_visao_classe.sort_values(by=["Déficit (R$)", "Sinal (%)"], ascending=[False, True])
+
+    st.dataframe(
+        df_exibir[[
+            "Classe", "Ativo", "Setor", "Valor Atual (R$)", "Peso Atual (%)",
+            "Peso Ideal (%)", "Meta Equilíbrio (R$)", "Ação para Equilíbrio", "Anotações"
+        ]],
+        use_container_width=True,
+        hide_index=True,
+        column_config={
+            "Valor Atual (R$)": st.column_config.NumberColumn(format="R$ %.2f"),
+            "Peso Atual (%)": st.column_config.NumberColumn(format="%.2f%%"),
+            "Peso Ideal (%)": st.column_config.NumberColumn(format="%.2f%%"),
+            "Meta Equilíbrio (R$)": st.column_config.NumberColumn("Valor Ideal (R$)", format="R$ %.2f"),
+        },
+    )
+
+with aba_graficos:
+    resumo_valores = (
+        df_equilibrio.groupby("Classe")[["Valor Atual (R$)", "Déficit (R$)", "Peso Atual (%)", "Peso Ideal (%)"]]
+        .sum()
+        .reset_index()
+        .sort_values("Peso Ideal (%)", ascending=False)
+    )
+
+    col_g1, col_g2 = st.columns([3, 2])
+
+    with col_g1:
+        st.subheader("Comparativo: Peso Atual vs. Peso Ideal (%)")
+        fig_bar = go.Figure()
+        fig_bar.add_trace(go.Bar(
+            x=resumo_valores["Classe"],
+            y=resumo_valores["Peso Atual (%)"],
+            name="Peso Atual (%)",
+            marker_color="#00C49A",
+            text=resumo_valores["Peso Atual (%)"].apply(lambda v: f"{v:.1f}%"),
+            textposition="outside",
+        ))
+        fig_bar.add_trace(go.Bar(
+            x=resumo_valores["Classe"],
+            y=resumo_valores["Peso Ideal (%)"],
+            name="Peso Ideal (%)",
+            marker_color="#4A6FE3",
+            text=resumo_valores["Peso Ideal (%)"].apply(lambda v: f"{v:.1f}%"),
+            textposition="outside",
+        ))
+        fig_bar.update_layout(
+            barmode="group",
+            height=420,
+            margin=dict(t=30, b=20, l=10, r=10),
+            yaxis=dict(title="Percentual (%)", range=[0, max(resumo_valores["Peso Atual (%)"].max(), resumo_valores["Peso Ideal (%)"].max()) * 1.2]),
+            legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+        )
+        st.plotly_chart(fig_bar, use_container_width=True)
+
+    with col_g2:
+        st.subheader("Distribuição do Patrimônio (R$)")
+        fig_donut = px.pie(
+            resumo_valores[resumo_valores["Valor Atual (R$)"] > 0],
+            values="Valor Atual (R$)",
+            names="Classe",
+            hole=0.5,
+            color_discrete_sequence=px.colors.qualitative.Set2,
+        )
+        fig_donut.update_traces(textposition="inside", textinfo="percent+label")
+        fig_donut.update_layout(
+            height=420,
+            margin=dict(t=30, b=20, l=10, r=10),
+            showlegend=False,
+        )
+        st.plotly_chart(fig_donut, use_container_width=True)
+
+    st.markdown("#### Resumo Numérico por Classe")
+    st.dataframe(
+        resumo_valores,
+        use_container_width=True,
+        hide_index=True,
+        column_config={
+            "Valor Atual (R$)": st.column_config.NumberColumn(format="R$ %.2f"),
+            "Déficit (R$)": st.column_config.NumberColumn("Falta p/ Equilíbrio", format="R$ %.2f"),
+            "Peso Atual (%)": st.column_config.NumberColumn(format="%.2f%%"),
+            "Peso Ideal (%)": st.column_config.NumberColumn(format="%.2f%%"),
+        },
+    )
