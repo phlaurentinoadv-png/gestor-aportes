@@ -898,42 +898,42 @@ with aba_sugestao:
         if sugestao.empty:
             st.info("Nenhum ativo com déficit encontrado nessa classe para o valor informado.")
         else:
-        st.subheader(f"✨ Divisão Sugerida para {fmt_brl(valor_aporte)} ({classe_botao})")
+            st.subheader(f"✨ Divisão Sugerida para {fmt_brl(valor_aporte)} ({classe_botao})")
 
-        cols_cards = st.columns(min(len(sugestao), 4))
-        for idx, (_, row) in enumerate(sugestao.head(4).iterrows()):
-            with cols_cards[idx]:
-                st.success(
-                    f"**{row['Ativo']}** • *{row['Setor']}*\n\n"
-                    f"### {fmt_brl(row['Aporte Sugerido (R$)'])}\n"
-                    f"Qtd: **{row['Qtd Estimada']} un.** | Cotação: {fmt_brl(row['Cotação (R$)'])}"
-                )
+            cols_cards = st.columns(min(len(sugestao), 4))
+            for idx, (_, row) in enumerate(sugestao.head(4).iterrows()):
+                with cols_cards[idx]:
+                    st.success(
+                        f"**{row['Ativo']}** • *{row['Setor']}*\n\n"
+                        f"### {fmt_brl(row['Aporte Sugerido (R$)'])}\n"
+                        f"Qtd: **{row['Qtd Estimada']} un.** | Cotação: {fmt_brl(row['Cotação (R$)'])}"
+                    )
 
-        st.markdown("#### Detalhamento Completo da Ordem")
-        st.dataframe(
-            sugestao[[
-                "Classe", "Ativo", "Setor", "Sinal (%)", "Peso Atual (%)",
-                "Peso Ideal (%)", "Déficit (R$)", "Aporte Sugerido (R$)", "Qtd Estimada"
-            ]],
-            use_container_width=True,
-            hide_index=True,
-            column_config={
-                "Sinal (%)": st.column_config.ProgressColumn("Sinal (%)", format="%d%%", min_value=0, max_value=150),
-                "Peso Atual (%)": st.column_config.NumberColumn(format="%.2f%%"),
-                "Peso Ideal (%)": st.column_config.NumberColumn(format="%.2f%%"),
-                "Déficit (R$)": st.column_config.NumberColumn("Falta p/ Equilíbrio", format="R$ %.2f"),
-                "Aporte Sugerido (R$)": st.column_config.NumberColumn("⭐ Aporte Sugerido", format="R$ %.2f"),
-                "Qtd Estimada": st.column_config.NumberColumn(format="%d un."),
-            },
-        )
+            st.markdown("#### Detalhamento Completo da Ordem")
+            st.dataframe(
+                sugestao[[
+                    "Classe", "Ativo", "Setor", "Sinal (%)", "Peso Atual (%)",
+                    "Peso Ideal (%)", "Déficit (R$)", "Aporte Sugerido (R$)", "Qtd Estimada"
+                ]],
+                use_container_width=True,
+                hide_index=True,
+                column_config={
+                    "Sinal (%)": st.column_config.ProgressColumn("Sinal (%)", format="%d%%", min_value=0, max_value=150),
+                    "Peso Atual (%)": st.column_config.NumberColumn(format="%.2f%%"),
+                    "Peso Ideal (%)": st.column_config.NumberColumn(format="%.2f%%"),
+                    "Déficit (R$)": st.column_config.NumberColumn("Falta p/ Equilíbrio", format="R$ %.2f"),
+                    "Aporte Sugerido (R$)": st.column_config.NumberColumn("⭐ Aporte Sugerido", format="R$ %.2f"),
+                    "Qtd Estimada": st.column_config.NumberColumn(format="%d un."),
+                },
+            )
 
-        csv = sugestao.to_csv(index=False, sep=";", decimal=",").encode("utf-8-sig")
-        st.download_button(
-            label="📥 Baixar Lista de Compras (CSV)",
-            data=csv,
-            file_name="aporte_sugerido.csv",
-            mime="text/csv",
-        )
+            csv = sugestao.to_csv(index=False, sep=";", decimal=",").encode("utf-8-sig")
+            st.download_button(
+                label="📥 Baixar Lista de Compras (CSV)",
+                data=csv,
+                file_name="aporte_sugerido.csv",
+                mime="text/csv",
+            )
 
 with aba_equilibrio:
     st.subheader(f"⚖️ O que fazer para equilibrar: {classe_botao}")
