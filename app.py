@@ -771,8 +771,6 @@ ibov_usar = mercado_live["ibov_val"] if mercado_live["ibov_val"] > 0 else meta_i
 
 with st.sidebar:
     if dolar_usar > 0 and valor_aporte > 0:
-with st.sidebar:
-    if dolar_usar > 0 and valor_aporte > 0:
         aporte_usd = valor_aporte / dolar_usar
         st.caption(f"💵 Equivalente em câmbio hoje: **{fmt_usd(aporte_usd)}**")
 
