@@ -1,10 +1,15 @@
 import json
 import re
+import urllib.parse
+import urllib.request
+import feedparser
 import gspread
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
+import streamlit.components.v1 as components
+import yfinance as yf
 from google.oauth2.service_account import Credentials
 
 # --- Configuração da Página ---
@@ -118,7 +123,88 @@ def fmt_usd(valor: float) -> str:
 
 
 def fmt_pts(valor: float) -> str:
-    return f"{valor:,.2f} pts".replace(",", "X").replace(".", ",").replace("X", ".")
+    return f"{valor:,.0f} pts".replace(",", ".")
+
+
+# --- Dados de Mercado em Tempo Real (IBOV, Dólar, CDI/Selic) ---
+@st.cache_data(ttl=600)
+def obter_indicadores_mercado():
+    dados = {
+        "dolar_val": 0.0, "dolar_var": 0.0,
+        "ibov_val": 0.0, "ibov_var": 0.0,
+        "cdi_12m": 0.0, "selic_meta": 0.0,
+    }
+    try:
+        tk_ibov = yf.Ticker("^BVSP").history(period="5d")
+        if len(tk_ibov) >= 2:
+            atual = float(tk_ibov["Close"].iloc[-1])
+            ant = float(tk_ibov["Close"].iloc[-2])
+            dados["ibov_val"] = atual
+            dados["ibov_var"] = ((atual - ant) / ant) * 100
+        elif len(tk_ibov) == 1:
+            dados["ibov_val"] = float(tk_ibov["Close"].iloc[-1])
+    except Exception:
+        pass
+
+    try:
+        tk_usd = yf.Ticker("BRL=X").history(period="5d")
+        if len(tk_usd) >= 2:
+            atual = float(tk_usd["Close"].iloc[-1])
+            ant = float(tk_usd["Close"].iloc[-2])
+            dados["dolar_val"] = atual
+            dados["dolar_var"] = ((atual - ant) / ant) * 100
+        elif len(tk_usd) == 1:
+            dados["dolar_val"] = float(tk_usd["Close"].iloc[-1])
+    except Exception:
+        pass
+
+    # Busca Selic Meta e CDI acumulado 12m direto da API oficial do Banco Central (SGS)
+    try:
+        url_selic = "https://api.bcb.gov.br/dados/serie/bcdata.sgs.432/dados/ultimos/1?formato=json"
+        req = urllib.request.Request(url_selic, headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            res_selic = json.loads(resp.read().decode())
+            if res_selic:
+                dados["selic_meta"] = float(res_selic[0]["valor"])
+    except Exception:
+        pass
+
+    try:
+        url_cdi = "https://api.bcb.gov.br/dados/serie/bcdata.sgs.4391/dados/ultimos/12?formato=json"
+        req = urllib.request.Request(url_cdi, headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            res_cdi = json.loads(resp.read().decode())
+            if res_cdi:
+                fator = 1.0
+                for m in res_cdi:
+                    fator *= (1.0 + float(m["valor"]) / 100.0)
+                dados["cdi_12m"] = (fator - 1.0) * 100.0
+    except Exception:
+        pass
+
+    return dados
+
+
+@st.cache_data(ttl=900)
+def buscar_noticias_rss(consulta: str, limite: int = 8):
+    query_encoded = urllib.parse.quote(consulta)
+    url = f"https://news.google.com/rss/search?q={query_encoded}&hl=pt-BR&gl=BR&ceid=BR:pt-419"
+    noticias = []
+    try:
+        feed = feedparser.parse(url)
+        for entry in feed.entries[:limite]:
+            titulo_limpo = entry.title.rsplit(" - ", 1)[0] if " - " in entry.title else entry.title
+            fonte = entry.source.title if hasattr(entry, "source") and hasattr(entry.source, "title") else "Mercado Financeiro"
+            publicado = entry.published[:16] if hasattr(entry, "published") else ""
+            noticias.append({
+                "titulo": titulo_limpo,
+                "fonte": fonte,
+                "link": entry.link,
+                "data": publicado,
+            })
+    except Exception:
+        pass
+    return noticias
 
 
 def inferir_setor(ativo: str, classe: str, setor_planilha: str = "") -> str:
@@ -169,7 +255,6 @@ def traduzir_codigo_b3(ticker: str, raw_prod: str) -> str:
 
 
 def ler_excel_b3(arquivo_upload) -> pd.DataFrame:
-    """Lê o arquivo Excel exportado da Área do Investidor da B3 (Posição), ignorando itens zerados."""
     excel = pd.ExcelFile(arquivo_upload)
     consolidado = {}
 
@@ -269,7 +354,6 @@ def ler_excel_b3(arquivo_upload) -> pd.DataFrame:
 
 
 def aplicar_perfil_metas(df: pd.DataFrame, arquivo_metas) -> pd.DataFrame:
-    """Aplica pesos ideais e anotações salvos previamente em um arquivo JSON."""
     try:
         dados = json.load(arquivo_metas)
         metas = dados.get("metas", {})
@@ -485,10 +569,28 @@ def calcular_sugestao_aporte(df_calc: pd.DataFrame, valor_aporte: float, max_ati
 
 oculto = st.session_state.ocultar_valores
 email_robo = obter_email_robo()
+mercado_live = obter_indicadores_mercado()
 
 # --- Tela inicial caso nenhuma fonte tenha sido conectada ainda ---
 if not st.session_state.spreadsheet_id and not st.session_state.modo_b3_direto:
     st.markdown('<h1 translate="no">📈 Gestor Inteligente de Aportes</h1>', unsafe_allow_html=True)
+
+    # Painel de Indicadores Estilo Status Invest logo na entrada
+    k1, k2, k3 = st.columns(3)
+    with k1:
+        val_d = mercado_live["dolar_val"]
+        var_d = mercado_live["dolar_var"]
+        st.metric("💵 Dólar Comercial", fmt_brl(val_d) if val_d > 0 else "—", f"{var_d:+.2f}% hoje" if val_d > 0 else None)
+    with k2:
+        val_i = mercado_live["ibov_val"]
+        var_i = mercado_live["ibov_var"]
+        st.metric("🇧🇷 Ibovespa (IBOV)", fmt_pts(val_i) if val_i > 0 else "—", f"{var_i:+.2f}% hoje" if val_i > 0 else None)
+    with k3:
+        cdi_v = mercado_live["cdi_12m"]
+        selic_v = mercado_live["selic_meta"]
+        st.metric("🏦 CDI (Últ. 12m)", f"{cdi_v:.2f}%".replace(".", ",") if cdi_v > 0 else "—", f"Selic Meta: {selic_v:.2f}% a.a.".replace(".", ",") if selic_v > 0 else None)
+
+    st.divider()
     st.write("Escolha como deseja carregar a sua carteira de investimentos:")
 
     col_op1, col_op2 = st.columns(2)
@@ -641,9 +743,12 @@ if not df_alertas.empty:
         df_merge["Margem (%)"] = ((df_merge["Preço Teto (R$)"] - df_merge["Preço Atual"]) / df_merge["Preço Teto (R$)"]) * 100
         ativos_oportunidade = df_merge.sort_values(by="Margem (%)", ascending=False)
 
+dolar_usar = mercado_live["dolar_val"] if mercado_live["dolar_val"] > 0 else meta_info["dolar"]
+ibov_usar = mercado_live["ibov_val"] if mercado_live["ibov_val"] > 0 else meta_info["ibov"]
+
 with st.sidebar:
-    if meta_info["dolar"] > 0:
-        aporte_usd = valor_aporte / meta_info["dolar"]
+    if dolar_usar > 0:
+        aporte_usd = valor_aporte / dolar_usar
         st.caption(f"💵 Equivalente em câmbio hoje: **{fmt_usd(aporte_usd)}**")
 
     st.divider()
@@ -660,17 +765,22 @@ with st.sidebar:
                 f"Desconto: **{item['Margem (%)']:.1f}%** abaixo do teto"
             )
 
-# --- Cabeçalho e Indicadores de Mercado ---
-col_titulo, col_dolar, col_ibov = st.columns([3, 1, 1])
+# --- Cabeçalho e Indicadores de Mercado Estilo Status Invest ---
+col_titulo, col_dolar, col_ibov, col_cdi = st.columns([2.4, 1, 1, 1])
 with col_titulo:
     st.markdown('<h1 translate="no">📈 Gestor Inteligente de Aportes</h1>', unsafe_allow_html=True)
     st.caption(f"Fonte conectada: **{meta_info['titulo_planilha']}**")
 with col_dolar:
-    if meta_info["dolar"] > 0:
-        st.metric("💵 Dólar Comercial", fmt_brl(meta_info["dolar"]), "Tempo real (Planilha)")
+    if dolar_usar > 0:
+        delta_d = f"{mercado_live['dolar_var']:+.2f}%" if mercado_live["dolar_val"] > 0 else "Planilha"
+        st.metric("💵 Dólar", fmt_brl(dolar_usar), delta_d)
 with col_ibov:
-    if meta_info["ibov"] > 0:
-        st.metric("🇧🇷 Ibovespa (IBOV)", fmt_pts(meta_info["ibov"]), "Tempo real (Planilha)")
+    if ibov_usar > 0:
+        delta_i = f"{mercado_live['ibov_var']:+.2f}%" if mercado_live["ibov_val"] > 0 else "Planilha"
+        st.metric("🇧🇷 Ibovespa", fmt_pts(ibov_usar), delta_i)
+with col_cdi:
+    if mercado_live["cdi_12m"] > 0:
+        st.metric("🏦 CDI (Últ. 12m)", f"{mercado_live['cdi_12m']:.2f}%".replace(".", ","), f"Selic {mercado_live['selic_meta']:.2f}%".replace(".", ","))
 
 if meta_info["alertas_estrategia"]:
     st.warning(" • ".join(meta_info["alertas_estrategia"]))
@@ -755,10 +865,12 @@ if not mais_atrasado.empty:
 st.divider()
 
 # --- Abas de Navegação ---
-aba_sugestao, aba_equilibrio, aba_graficos = st.tabs([
-    "🎯 Aporte Sugerido (Compra do Mês)",
-    "⚖️ Raio-X de Equilíbrio por Ativo",
-    "📊 Gráficos por Classe e Setor",
+aba_sugestao, aba_equilibrio, aba_graficos, aba_mapa, aba_mercado = st.tabs([
+    "🎯 Aporte Sugerido",
+    "⚖️ Raio-X por Ativo",
+    "📊 Gráficos",
+    "🗺️ Mapa de Calor B3",
+    "📰 Notícias & Analistas",
 ])
 
 with aba_sugestao:
@@ -884,7 +996,6 @@ with aba_graficos:
 
     st.divider()
 
-    # Gráfico adicional: Distribuição por Setor na seleção atual
     st.subheader(f"🏭 Exposição por Setor ({classe_botao})")
     resumo_setor = (
         df_visao_classe[df_visao_classe["Valor Atual (R$)"] > 0]
@@ -913,15 +1024,69 @@ with aba_graficos:
         )
         st.plotly_chart(fig_setor, use_container_width=True)
 
-    st.markdown("#### Resumo Numérico por Classe")
-    st.dataframe(
-        resumo_valores,
-        use_container_width=True,
-        hide_index=True,
-        column_config={
-            "Valor Atual (R$)": st.column_config.NumberColumn(format="R$ %.2f"),
-            "Déficit (R$)": st.column_config.NumberColumn("Falta p/ Equilíbrio", format="R$ %.2f"),
-            "Peso Atual (%)": st.column_config.NumberColumn(format="%.2f%%"),
-            "Peso Ideal (%)": st.column_config.NumberColumn(format="%.2f%%"),
-        },
-    )
+with aba_mapa:
+    st.subheader("🗺️ Mapa de Calor das Ações — B3 / Ibovespa (Tempo Real)")
+    st.caption("Passe o mouse sobre os blocos para ver a variação diária de cada empresa e setor da bolsa brasileira.")
+
+    tradingview_html = """
+    <div class="tradingview-widget-container" style="height:600px;width:100%;">
+      <div class="tradingview-widget-container__widget" style="height:100%;width:100%;"></div>
+      <script type="text/javascript" src="https://s3.tradingview.com/external-embedding/embed-widget-stock-heatmap.js" async>
+      {
+        "exchanges": ["BMFBOVESPA"],
+        "dataSource": "IBOV",
+        "grouping": "sector",
+        "blockSize": "market_cap_basic",
+        "blockColor": "change",
+        "locale": "br",
+        "symbolUrl": "",
+        "colorTheme": "dark",
+        "hasTopBar": true,
+        "isDataSetEnabled": true,
+        "isZoomEnabled": true,
+        "hasSymbolTooltip": true,
+        "isMonoSize": false,
+        "width": "100%",
+        "height": "600"
+      }
+      </script>
+    </div>
+    """
+    components.html(tradingview_html, height=620)
+
+with aba_mercado:
+    col_news, col_analistas = st.columns(2)
+
+    with col_news:
+        st.subheader("📰 Principais Notícias de Investimentos Hoje")
+        st.caption("Atualizado automaticamente com as manchetes do mercado financeiro:")
+        noticias_dia = buscar_noticias_rss("Ibovespa bolsa de valores ações dividendos mercado financeiro", limite=8)
+        if not noticias_dia:
+            st.info("Não foi possível carregar as notícias no momento.")
+        else:
+            for n in noticias_dia:
+                st.markdown(f"**[{n['titulo']}]({n['link']})**\n\n*{n['fonte']} • {n['data']}*")
+                st.divider()
+
+    with col_analistas:
+        st.subheader("🏦 Radar & Recomendações dos Analistas (Brasil)")
+        st.caption("Relatórios recentes de casas de análise (BTG, XP, Itaú BBA, Genial, Safra, Ágora):")
+
+        ativos_carteira_lista = sorted(df_carteira["Ativo"].unique().tolist())
+        filtro_ativo = st.selectbox(
+            "Filtrar recomendações para um ativo específico da sua carteira (ou Geral):",
+            options=["CARTEIRAS RECOMENDADAS (GERAL)"] + ativos_carteira_lista,
+        )
+
+        if filtro_ativo == "CARTEIRAS RECOMENDADAS (GERAL)":
+            query_analistas = "carteira recomendada ações dividendos FIIs BTG XP Itaú BBA Genial Safra"
+        else:
+            query_analistas = f"{filtro_ativo} recomendação preço-alvo BTG XP Itaú BBA Genial análise"
+
+        recs = buscar_noticias_rss(query_analistas, limite=8)
+        if not recs:
+            st.info("Nenhuma recomendação recente encontrada para essa busca.")
+        else:
+            for r in recs:
+                st.markdown(f"📌 **[{r['titulo']}]({r['link']})**\n\n*{r['fonte']} • {r['data']}*")
+                st.divider()
