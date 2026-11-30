@@ -127,6 +127,107 @@ def fmt_pts(valor: float) -> str:
 
 
 # --- Dados de Mercado em Tempo Real (IBOV, Dólar, CDI/Selic) ---
+@st.cache_data(ttl=900)
+def obter_serie_cdi_bcb(dias_atras: int = 1900) -> pd.Series:
+    """Busca a taxa diária oficial do CDI (Série 12 do Banco Central) e calcula o fator acumulado."""
+    try:
+        from datetime import datetime, timedelta
+        data_fim = datetime.now().strftime("%d/%m/%Y")
+        data_ini = (datetime.now() - timedelta(days=dias_atras)).strftime("%d/%m/%Y")
+        url = f"https://api.bcb.gov.br/dados/serie/bcdata.sgs.12/dados?formato=json&dataInicial={data_ini}&dataFinal={data_fim}"
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            dados = json.loads(resp.read().decode())
+        if not dados:
+            return pd.Series(dtype=float)
+        df_cdi = pd.DataFrame(dados)
+        df_cdi["data"] = pd.to_datetime(df_cdi["data"], format="%d/%m/%Y")
+        df_cdi["taxa_diaria"] = df_cdi["valor"].astype(float) / 100.0
+        df_cdi = df_cdi.sort_values("data").set_index("data")
+        return df_cdi["taxa_diaria"]
+    except Exception:
+        return pd.Series(dtype=float)
+
+
+def ticker_para_yahoo(ativo: str, classe: str) -> str:
+    tk = ativo.upper().strip()
+    if classe in {"STOCKS", "REITS", "ETF EUA"}:
+        return tk
+    if re.match(r"^[A-Z]{4}\d{1,2}$", tk):
+        return f"{tk}.SA"
+    return ""
+
+
+@st.cache_data(ttl=900)
+def obter_historico_comparativo(periodo_label: str, tickers_pesos: tuple, pct_cdi: float = 100.0):
+    mapa_periodos = {
+        "1D": ("1d", "15m", 5),
+        "5D (1 Semana)": ("5d", "1h", 10),
+        "1 Mês": ("1mo", "1d", 35),
+        "6 Meses": ("6mo", "1d", 190),
+        "1 Ano": ("1y", "1d", 370),
+        "5 Anos": ("5y", "1wk", 1850),
+    }
+    yf_period, yf_interval, dias_bcb = mapa_periodos[periodo_label]
+
+    df_res = pd.DataFrame()
+
+    # 1. Histórico do Ibovespa
+    try:
+        hist_ibov = yf.Ticker("^BVSP").history(period=yf_period, interval=yf_interval)
+        if not hist_ibov.empty:
+            s_ibov = hist_ibov["Close"].dropna()
+            s_ibov.index = pd.to_datetime(s_ibov.index).tz_localize(None)
+            base_ibov = float(s_ibov.iloc[0])
+            if base_ibov > 0:
+                df_res["Ibovespa (%)"] = ((s_ibov / base_ibov) - 1.0) * 100.0
+    except Exception:
+        pass
+
+    if df_res.empty:
+        return df_res
+
+    # 2. Histórico da Carteira (Backtest ponderado pelos ativos atuais)
+    try:
+        series_ativos = {}
+        pesos_validos = {}
+        for tk_yf, peso in tickers_pesos:
+            if not tk_yf or peso <= 0:
+                continue
+            h_at = yf.Ticker(tk_yf).history(period=yf_period, interval=yf_interval)
+            if not h_at.empty and len(h_at) >= 2:
+                s_at = h_at["Close"].dropna()
+                s_at.index = pd.to_datetime(s_at.index).tz_localize(None)
+                base_at = float(s_at.iloc[0])
+                if base_at > 0:
+                    series_ativos[tk_yf] = ((s_at / base_at) - 1.0) * 100.0
+                    pesos_validos[tk_yf] = peso
+
+        if series_ativos:
+            df_ativos = pd.DataFrame(series_ativos).reindex(df_res.index).ffill().bfill()
+            soma_p = sum(pesos_validos.values())
+            carteira_serie = sum(df_ativos[tk] * (pesos_validos[tk] / soma_p) for tk in series_ativos)
+            df_res["Minha Carteira (%)"] = carteira_serie
+    except Exception:
+        pass
+
+    # 3. Histórico do CDI / CDB (Banco Central)
+    try:
+        s_cdi = obter_serie_cdi_bcb(dias_atras=dias_bcb)
+        if not s_cdi.empty:
+            datas_norm = df_res.index.normalize()
+            datas_unicas = sorted(datas_norm.unique())
+            if len(datas_unicas) >= 2:
+                s_cdi_filtrada = s_cdi[(s_cdi.index >= datas_unicas[0]) & (s_cdi.index <= datas_unicas[-1])]
+                if not s_cdi_filtrada.empty:
+                    fator_acum = (1.0 + s_cdi_filtrada * (pct_cdi / 100.0)).cumprod()
+                    fator_acum = (fator_acum / float(fator_acum.iloc[0]) - 1.0) * 100.0
+                    mapa_dia = fator_acum.reindex(datas_unicas).ffill().fillna(0.0)
+                    df_res[f"CDI / CDB ({pct_cdi:.0f}%)"] = [float(mapa_dia.loc[d]) for d in datas_norm]
+    except Exception:
+        pass
+
+    return df_res
 @st.cache_data(ttl=600)
 def obter_indicadores_mercado():
     dados = {
