@@ -513,7 +513,7 @@ def carregar_dados_planilha(spreadsheet_id: str):
         if idx_h_alerta is not None:
             h_alerta = [c.strip().upper() for c in linhas_alerta[idx_h_alerta]]
             c_at = next((i for i, h in enumerate(h_alerta) if "ATIVO" in h or "TICKER" in h), -1)
-            c_teto = next((i for i, h in enumerate(h_alerta) if "TETO" in h or "ALVO" in h or "MÁX" in h or "MAX" in h), -1)
+            c_teto = next((i for i, h in enumerate(h_alerta) if "ABAIXO" in h or "TETO" in h or "ALVO" in h or "MÁX" in h or "MAX" in h), -1)
             c_atual = next((i for i, h in enumerate(h_alerta) if "ATUAL" in h or "COTA" in h or "PREÇO" in h or "PRECO" in h), -1)
 
             if c_at != -1 and c_teto != -1:
