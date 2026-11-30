@@ -766,7 +766,11 @@ for _, row in df_carteira.iterrows():
 df_oportunidades = pd.DataFrame(ativos_oportunidade)
 if not df_oportunidades.empty:
     df_oportunidades = df_oportunidades.sort_values(by="Margem (%)", ascending=False)
+dolar_usar = mercado_live["dolar_val"] if mercado_live["dolar_val"] > 0 else meta_info["dolar"]
+ibov_usar = mercado_live["ibov_val"] if mercado_live["ibov_val"] > 0 else meta_info["ibov"]
 
+with st.sidebar:
+    if dolar_usar > 0 and valor_aporte > 0:
 with st.sidebar:
     if dolar_usar > 0 and valor_aporte > 0:
         aporte_usd = valor_aporte / dolar_usar
