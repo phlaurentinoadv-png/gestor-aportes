@@ -673,8 +673,8 @@ with st.sidebar:
 
     valor_aporte = st.number_input(
         "💰 Quanto vai aportar hoje? (R$)",
-        min_value=50.0,
-        value=5000.0,
+        min_value=0.0,
+        value=0.0,
         step=100.0,
         format="%.2f",
     )
@@ -684,6 +684,7 @@ with st.sidebar:
         min_value=1,
         max_value=12,
         value=5,
+        help="Digite o valor do aporte e aperte Enter (ou clique fora da caixa) para calcular.",
     )
 
     apenas_acessiveis = st.checkbox(
