@@ -186,16 +186,29 @@ def obter_indicadores_mercado():
 
 
 @st.cache_data(ttl=900)
-def buscar_noticias_rss(consulta: str, limite: int = 8):
-    query_encoded = urllib.parse.quote(consulta)
+@st.cache_data(ttl=600)
+def buscar_noticias_rss(consulta: str, limite: int = 8, dias: int = 7):
+    # Adiciona o filtro temporal (when:7d) para trazer apenas matérias da última semana
+    query_com_tempo = f"{consulta} when:{dias}d"
+    query_encoded = urllib.parse.quote(query_com_tempo)
     url = f"https://news.google.com/rss/search?q={query_encoded}&hl=pt-BR&gl=BR&ceid=BR:pt-419"
     noticias = []
     try:
         feed = feedparser.parse(url)
-        for entry in feed.entries[:limite]:
+        # Ordena da notícia mais recente para a mais antiga
+        entradas_ordenadas = sorted(
+            feed.entries,
+            key=lambda e: e.published_parsed if hasattr(e, "published_parsed") and e.published_parsed else (0,),
+            reverse=True,
+        )
+        for entry in entradas_ordenadas[:limite]:
             titulo_limpo = entry.title.rsplit(" - ", 1)[0] if " - " in entry.title else entry.title
             fonte = entry.source.title if hasattr(entry, "source") and hasattr(entry.source, "title") else "Mercado Financeiro"
-            publicado = entry.published[:16] if hasattr(entry, "published") else ""
+            if hasattr(entry, "published_parsed") and entry.published_parsed:
+                p = entry.published_parsed
+                publicado = f"{p.tm_mday:02d}/{p.tm_mon:02d}/{p.tm_year} às {p.tm_hour:02d}:{p.tm_min:02d}"
+            else:
+                publicado = entry.published[:16] if hasattr(entry, "published") else ""
             noticias.append({
                 "titulo": titulo_limpo,
                 "fonte": fonte,
