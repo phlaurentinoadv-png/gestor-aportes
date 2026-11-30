@@ -809,18 +809,6 @@ with st.sidebar:
             else:
                 st.session_state.tetos_manuais.pop(ativo_teto_sel, None)
             st.rerun()
-    st.subheader("🔔 Alertas de Compra")
-    st.caption("Ativos abaixo do Preço-Teto recomendado:")
-
-    if ativos_oportunidade.empty:
-        st.info("Nenhum ativo abaixo do preço-teto no momento.")
-    else:
-        for _, item in ativos_oportunidade.iterrows():
-            st.success(
-                f"**{item['Ativo']}** ({item['Setor']})\n\n"
-                f"Atual: **{fmt_brl(item['Preço Atual'])}** | Teto: {fmt_brl(item['Preço Teto (R$)'])}\n\n"
-                f"Desconto: **{item['Margem (%)']:.1f}%** abaixo do teto"
-            )
 
 # --- Cabeçalho e Indicadores de Mercado Estilo Status Invest ---
 col_titulo, col_dolar, col_ibov, col_cdi = st.columns([2.4, 1, 1, 1])
