@@ -888,13 +888,16 @@ aba_sugestao, aba_equilibrio, aba_graficos, aba_mapa, aba_mercado = st.tabs([
 ])
 
 with aba_sugestao:
-    sugestao = calcular_sugestao_aporte(
-        df_equilibrio, valor_aporte, max_ativos, classes_filtradas, apenas_acessiveis
-    )
-
-    if sugestao.empty:
-        st.info("Nenhum ativo com déficit encontrado nessa classe para o valor informado.")
+    if valor_aporte <= 0:
+        st.info("👈 Informe quanto deseja aportar no campo **'💰 Quanto vai aportar hoje? (R$)'** no menu lateral e aperte **Enter** (ou clique fora da caixa) para calcular a divisão ideal.")
     else:
+        sugestao = calcular_sugestao_aporte(
+            df_equilibrio, valor_aporte, max_ativos, classes_filtradas, apenas_acessiveis
+        )
+
+        if sugestao.empty:
+            st.info("Nenhum ativo com déficit encontrado nessa classe para o valor informado.")
+        else:
         st.subheader(f"✨ Divisão Sugerida para {fmt_brl(valor_aporte)} ({classe_botao})")
 
         cols_cards = st.columns(min(len(sugestao), 4))
