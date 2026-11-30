@@ -735,37 +735,78 @@ if df_carteira.empty:
 
 todas_classes = sorted(df_carteira["Classe"].unique().tolist())
 
-# --- Cruzamento com Preço Teto ---
-ativos_oportunidade = pd.DataFrame()
+# --- Cruzamento e Edição de Preço Teto ---
+if "tetos_manuais" not in st.session_state:
+    st.session_state.tetos_manuais = {}
+
+# Carrega tetos vindos da aba 'Alerta de Preços' da planilha, se houver
 if not df_alertas.empty:
-    df_merge = pd.merge(
-        df_carteira[["Ativo", "Classe", "Setor", "Cotação (R$)", "Sinal (%)", "Anotações"]],
-        df_alertas,
-        on="Ativo",
-        how="inner",
-    )
-    df_merge["Preço Atual"] = df_merge.apply(
-        lambda r: r["Cotação (R$)"] if r["Cotação (R$)"] > 0 else r["Cotação Aba Alerta"], axis=1
-    )
-    df_merge = df_merge[
-        (df_merge["Preço Atual"] > 0)
-        & (df_merge["Preço Atual"] <= df_merge["Preço Teto (R$)"])
-        & (~df_merge["Anotações"].str.lower().str.contains("não aportar|nao aportar", na=False))
-    ].copy()
+    for _, r_al in df_alertas.iterrows():
+        tk_al = str(r_al["Ativo"]).upper().strip()
+        if tk_al and tk_al not in st.session_state.tetos_manuais:
+            st.session_state.tetos_manuais[tk_al] = float(r_al["Preço Teto (R$)"])
 
-    if not df_merge.empty:
-        df_merge["Margem (%)"] = ((df_merge["Preço Teto (R$)"] - df_merge["Preço Atual"]) / df_merge["Preço Teto (R$)"]) * 100
-        ativos_oportunidade = df_merge.sort_values(by="Margem (%)", ascending=False)
+ativos_oportunidade = []
+for _, row in df_carteira.iterrows():
+    tk = str(row["Ativo"]).upper().strip()
+    preco_atual = float(row["Cotação (R$)"])
+    bloqueado = "não aportar" in str(row["Anotações"]).lower() or "nao aportar" in str(row["Anotações"]).lower()
+    teto = st.session_state.tetos_manuais.get(tk, 0.0)
 
-dolar_usar = mercado_live["dolar_val"] if mercado_live["dolar_val"] > 0 else meta_info["dolar"]
-ibov_usar = mercado_live["ibov_val"] if mercado_live["ibov_val"] > 0 else meta_info["ibov"]
+    if teto > 0 and preco_atual > 0 and preco_atual <= teto and not bloqueado:
+        margem = ((teto - preco_atual) / teto) * 100
+        ativos_oportunidade.append({
+            "Ativo": tk,
+            "Setor": row["Setor"],
+            "Preço Atual": preco_atual,
+            "Preço Teto (R$)": teto,
+            "Margem (%)": margem,
+        })
+
+df_oportunidades = pd.DataFrame(ativos_oportunidade)
+if not df_oportunidades.empty:
+    df_oportunidades = df_oportunidades.sort_values(by="Margem (%)", ascending=False)
 
 with st.sidebar:
-    if dolar_usar > 0:
+    if dolar_usar > 0 and valor_aporte > 0:
         aporte_usd = valor_aporte / dolar_usar
         st.caption(f"💵 Equivalente em câmbio hoje: **{fmt_usd(aporte_usd)}**")
 
     st.divider()
+    st.subheader("🔔 Alertas de Compra")
+    st.caption("Ativos abaixo do Preço-Teto recomendado:")
+
+    if df_oportunidades.empty:
+        st.info("Nenhum ativo abaixo do preço-teto no momento.")
+    else:
+        for _, item in df_oportunidades.iterrows():
+            st.success(
+                f"**{item['Ativo']}** ({item['Setor']})\n\n"
+                f"Atual: **{fmt_brl(item['Preço Atual'])}** | Teto: {fmt_brl(item['Preço Teto (R$)'])}\n\n"
+                f"Desconto: **{item['Margem (%)']:.1f}%** abaixo do teto"
+            )
+
+    with st.expander("🎯 Configurar Preço-Teto Manual"):
+        ativo_teto_sel = st.selectbox(
+            "Escolha o ativo:",
+            options=sorted(df_carteira["Ativo"].unique().tolist()),
+            key="sel_teto_manual",
+        )
+        teto_atual_sel = st.session_state.tetos_manuais.get(ativo_teto_sel, 0.0)
+        novo_teto = st.number_input(
+            "Preço-Teto desejado (R$):",
+            min_value=0.0,
+            value=float(teto_atual_sel),
+            step=0.50,
+            format="%.2f",
+            key="input_teto_manual",
+        )
+        if st.button("Salvar Preço-Teto", use_container_width=True):
+            if novo_teto > 0:
+                st.session_state.tetos_manuais[ativo_teto_sel] = novo_teto
+            else:
+                st.session_state.tetos_manuais.pop(ativo_teto_sel, None)
+            st.rerun()
     st.subheader("🔔 Alertas de Compra")
     st.caption("Ativos abaixo do Preço-Teto recomendado:")
 
