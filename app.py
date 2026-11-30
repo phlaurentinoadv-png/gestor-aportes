@@ -1011,9 +1011,10 @@ if not mais_atrasado.empty:
 st.divider()
 
 # --- Abas de Navegação ---
-aba_sugestao, aba_equilibrio, aba_graficos, aba_mapa, aba_mercado = st.tabs([
+aba_sugestao, aba_equilibrio, aba_evolucao, aba_graficos, aba_mapa, aba_mercado = st.tabs([
     "🎯 Aporte Sugerido",
     "⚖️ Raio-X por Ativo",
+    "📈 Evolução & Benchmark",
     "📊 Gráficos",
     "🗺️ Mapa de Calor B3",
     "📰 Notícias & Analistas",
@@ -1088,6 +1089,95 @@ with aba_equilibrio:
         },
     )
 
+with aba_evolucao:
+    st.subheader("📈 Evolução Comparativa: Carteira vs. Ibovespa vs. CDI / CDB")
+    st.caption("Rentabilidade acumulada (%) partindo da base 0% no início do período selecionado.")
+
+    col_per, col_cdi_pct, col_checks = st.columns([2, 1, 2])
+    with col_per:
+        periodo_sel = st.radio(
+            "Período:",
+            options=["1D", "5D (1 Semana)", "1 Mês", "6 Meses", "1 Ano", "5 Anos"],
+            index=3,
+            horizontal=True,
+        )
+    with col_cdi_pct:
+        pct_cdi_sel = st.number_input(
+            "Taxa CDI / CDB (%):",
+            min_value=50.0,
+            max_value=200.0,
+            value=100.0,
+            step=5.0,
+            format="%.0f",
+            help="Use 100% para CDI/Selic pura ou 110%/120% para simular um CDB.",
+        )
+    with col_checks:
+        st.write("Séries visíveis:")
+        c_chk1, c_chk2, c_chk3 = st.columns(3)
+        mostrar_carteira = c_chk1.checkbox("Carteira", value=True)
+        mostrar_ibov = c_chk2.checkbox("Ibovespa", value=True)
+        mostrar_cdi = c_chk3.checkbox("CDI/CDB", value=True)
+
+    df_top_ativos = df_carteira[df_carteira["Valor Atual (R$)"] > 0].sort_values("Valor Atual (R$)", ascending=False).head(25)
+    tickers_tupla = tuple(
+        (ticker_para_yahoo(r["Ativo"], r["Classe"]), float(r["Valor Atual (R$)"]))
+        for _, r in df_top_ativos.iterrows()
+    )
+
+    with st.spinner("Calculando evolução histórica e buscando taxas do Banco Central..."):
+        df_comp = obter_historico_comparativo(periodo_sel, tickers_tupla, pct_cdi_sel)
+
+    if df_comp.empty:
+        st.warning("Não foi possível carregar os dados históricos para este período no momento.")
+    else:
+        col_cdi_nome = f"CDI / CDB ({pct_cdi_sel:.0f}%)"
+        colunas_plotar = []
+        if mostrar_carteira and "Minha Carteira (%)" in df_comp.columns:
+            colunas_plotar.append("Minha Carteira (%)")
+        if mostrar_ibov and "Ibovespa (%)" in df_comp.columns:
+            colunas_plotar.append("Ibovespa (%)")
+        if mostrar_cdi and col_cdi_nome in df_comp.columns:
+            colunas_plotar.append(col_cdi_nome)
+
+        k_c1, k_c2, k_c3 = st.columns(3)
+        if "Minha Carteira (%)" in df_comp.columns:
+            val_c = float(df_comp["Minha Carteira (%)"].iloc[-1])
+            k_c1.metric("💼 Minha Carteira", f"{val_c:+.2f}%".replace(".", ","))
+        if "Ibovespa (%)" in df_comp.columns:
+            val_i = float(df_comp["Ibovespa (%)"].iloc[-1])
+            k_c2.metric("🇧🇷 Ibovespa", f"{val_i:+.2f}%".replace(".", ","))
+        if col_cdi_nome in df_comp.columns:
+            val_cdi = float(df_comp[col_cdi_nome].iloc[-1])
+            k_c3.metric(f"🏦 {col_cdi_nome}", f"{val_cdi:+.2f}%".replace(".", ","))
+
+        if colunas_plotar:
+            fig_evol = go.Figure()
+            cores_mapa = {
+                "Minha Carteira (%)": "#00C49A",
+                "Ibovespa (%)": "#4A6FE3",
+                col_cdi_nome: "#FFB020",
+            }
+            for col_nome in colunas_plotar:
+                fig_evol.add_trace(go.Scatter(
+                    x=df_comp.index,
+                    y=df_comp[col_nome],
+                    mode="lines",
+                    name=col_nome,
+                    line=dict(width=3 if "Carteira" in col_nome else 2.2, color=cores_mapa.get(col_nome)),
+                    hovertemplate="%{y:+.2f}%<extra>" + col_nome + "</extra>",
+                ))
+
+            fig_evol.add_hline(y=0, line_dash="dash", line_color="gray", opacity=0.5)
+            fig_evol.update_layout(
+                height=450,
+                hovermode="x unified",
+                margin=dict(t=20, b=20, l=10, r=10),
+                yaxis=dict(title="Rentabilidade Acumulada (%)", ticksuffix="%"),
+                xaxis=dict(title=""),
+                legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+            )
+            st.plotly_chart(fig_evol, use_container_width=True)
+            st.caption("ℹ️ *A curva 'Minha Carteira' reflete o desempenho histórico ponderado dos ativos listados atualmente na sua carteira (ações, FIIs, stocks, REITs e ETFs), comparado à pontuação oficial do Ibovespa e ao CDI diário acumulado do Banco Central.*")
 with aba_graficos:
     resumo_valores = (
         df_equilibrio.groupby("Classe")[["Valor Atual (R$)", "Déficit (R$)", "Peso Atual (%)", "Peso Ideal (%)"]]
