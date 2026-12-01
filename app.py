@@ -1458,7 +1458,7 @@ with aba_evolucao:
     with col_per:
         periodo_sel = st.radio(
             "Período:",
-            options=["1D", "5D (1 Semana)", "1 Mês", "6 Meses", "1 Ano", "5 Anos"],
+            options=["1D", "5D (1 Semana)", "1 Mês", "6 Meses", "1 Ano", "5 Anos", "10 Anos", "Máximo"],
             index=3,
             horizontal=True,
         )
