@@ -73,6 +73,47 @@ st.markdown(
         font-weight: 700 !important;
     }
 
+/* Compacta os 3 cards de mercado do cabeçalho (Dólar, Ibovespa, CDI) */
+    div[data-testid="stHorizontalBlock"]:first-of-type div[data-testid="stMetric"] {
+        padding: 8px 12px !important;
+        border-left-width: 4px !important;
+    }
+    div[data-testid="stHorizontalBlock"]:first-of-type div[data-testid="stMetric"] [data-testid="stMetricLabel"] p {
+        font-size: 0.78rem !important;
+    }
+    div[data-testid="stHorizontalBlock"]:first-of-type div[data-testid="stMetric"] [data-testid="stMetricValue"] {
+        font-size: 1.25rem !important;
+        line-height: 1.15 !important;
+    }
+    div[data-testid="stHorizontalBlock"]:first-of-type div[data-testid="stMetric"] [data-testid="stMetricDelta"] {
+        font-size: 0.72rem !important;
+    }
+
+    /* Destaca e aumenta os botões de filtro de Classes de Ativos */
+    div[data-testid="stRadio"] > label p {
+        font-size: 1.05rem !important;
+        font-weight: 700 !important;
+        color: #C5A059 !important;
+    }
+    div[data-testid="stRadio"] div[role="radiogroup"] {
+        gap: 10px !important;
+        padding-top: 4px;
+    }
+    div[data-testid="stRadio"] div[role="radiogroup"] label {
+        background-color: #13294B !important;
+        border: 1px solid rgba(197, 160, 89, 0.35) !important;
+        border-radius: 8px !important;
+        padding: 8px 14px !important;
+        transition: all 0.2s ease;
+    }
+    div[data-testid="stRadio"] div[role="radiogroup"] label:hover {
+        border-color: #C5A059 !important;
+    }
+    div[data-testid="stRadio"] div[role="radiogroup"] label p {
+        font-size: 0.95rem !important;
+        font-weight: 600 !important;
+        color: #F7F5F0 !important;
+    }
     /* === AJUSTES ESPECÍFICOS PARA IPHONE E TELAS PEQUENAS === */
     @media (max-width: 768px) {
         /* Reduz margens laterais desperdiçadas no iPhone */
