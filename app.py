@@ -1061,6 +1061,32 @@ classe_botao = st.radio(
     horizontal=True,
     label_visibility="collapsed",
 )
+with st.expander("☁️ Transformar em Planilha na Nuvem (Atualização Automática sem precisar baixar B3 todo mês)", expanded=False):
+        st.markdown(
+            "Crie uma planilha em branco no seu **Google Sheets**, compartilhe como **Editor** com o e-mail abaixo e cole o link aqui para salvar todos os seus ativos da B3 com cotações automáticas (`GOOGLEFINANCE`):"
+        )
+        if email_robo:
+            st.code(email_robo, language=None)
+
+        link_destino_b3 = st.text_input(
+            "Cole o link da sua planilha Google Sheets em branco:",
+            key="link_salvar_b3_nuvem",
+        )
+        if st.button("🚀 Salvar Carteira na Nuvem Agora", type="primary"):
+            id_dest = extrair_id_planilha(link_destino_b3)
+            if not id_dest:
+                st.warning("Cole o link ou ID de uma planilha Google Sheets válida.")
+            else:
+                try:
+                    with st.spinner("Criando abas PATRIMONIO e Alerta de Preços com fórmulas GOOGLEFINANCE..."):
+                        salvar_b3_no_google_sheets(id_dest, st.session_state.df_b3_custom)
+                    st.cache_data.clear()
+                    st.session_state.spreadsheet_id = id_dest
+                    st.session_state.modo_b3_direto = False
+                    st.success("✅ Carteira salva na nuvem com sucesso! Nos próximos meses basta abrir direto pelo link da planilha.")
+                    st.rerun()
+                except Exception as e:
+                    st.error(f"Erro ao salvar na planilha. Verifique se compartilhou como **Editor** (e não apenas Leitor) com o e-mail acima.\n\nDetalhe: {e}")
 
 classes_filtradas = todas_classes if classe_botao == "TODAS AS CLASSES" else [classe_botao]
 
