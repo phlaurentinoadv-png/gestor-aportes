@@ -921,6 +921,8 @@ def calcular_sugestao_aporte(df_calc: pd.DataFrame, valor_aporte: float, max_ati
 oculto = st.session_state.ocultar_valores
 email_robo = obter_email_robo()
 mercado_live = obter_indicadores_mercado()
+if st.session_state.spreadsheet_id:
+    st.query_params["id"] = st.session_state.spreadsheet_id
 
 # --- Tela inicial caso nenhuma fonte tenha sido conectada ainda ---
 if not st.session_state.spreadsheet_id and not st.session_state.modo_b3_direto:
