@@ -498,7 +498,91 @@ def exportar_perfil_metas(df: pd.DataFrame) -> str:
         }
     return json.dumps({"metas": metas}, ensure_ascii=False, indent=2)
 
+def gerar_formula_googlefinance(ativo: str, classe: str) -> str:
+    tk = ativo.upper().strip()
+    if classe in {"STOCKS", "REITS", "ETF EUA"}:
+        return f'=IFERROR(GOOGLEFINANCE("{tk}"; "price") * $D$1; 0)'
+    if re.match(r"^[A-Z]{4}\d{1,2}$", tk):
+        return f'=IFERROR(GOOGLEFINANCE("BVMF:{tk}"; "price"); 0)'
+    return ""
 
+
+def salvar_b3_no_google_sheets(spreadsheet_id: str, df: pd.DataFrame):
+    creds = obter_credenciais()
+    client = gspread.authorize(creds)
+    spreadsheet = client.open_by_key(spreadsheet_id)
+
+    # 1. Cria ou limpa a aba PATRIMONIO
+    try:
+        sheet_pat = spreadsheet.worksheet(WORKSHEET_PATRIMONIO)
+        sheet_pat.clear()
+    except Exception:
+        sheet_pat = spreadsheet.add_worksheet(title=WORKSHEET_PATRIMONIO, rows=200, cols=12)
+
+    linhas_pat = [
+        ["DÓLAR", "", "COTAÇÃO", '=IFERROR(GOOGLEFINANCE("CURRENCY:USDBRL"); 5,50)', "IBOV", '=IFERROR(GOOGLEFINANCE("INDEXBVMF:IBOV"); 0)'],
+        ["", "", "", "", "", ""],
+        ["CLASSE", "ATIVO", "SETOR", "QTD", "COTAÇÃO", "TOTAL", "PESO ATUAL (%)", "PESO IDEAL (%)", "SINAL (%)", "ANOTAÇÕES"],
+    ]
+
+    df_ord = df.sort_values(by=["Classe", "Ativo"]).reset_index(drop=True)
+    linha_inicio_dados = 4
+    linha_fim_dados = linha_inicio_dados + len(df_ord) - 1
+
+    for idx, row in df_ord.iterrows():
+        r_num = linha_inicio_dados + idx
+        classe = str(row["Classe"]).upper().strip()
+        ativo = str(row["Ativo"]).upper().strip()
+        setor = str(row["Setor"]).strip()
+        qtd = float(row.get("Quantidade", 0.0))
+        cotacao_manual = float(row.get("Cotação (R$)", 0.0))
+        peso_ideal = float(row.get("Peso Ideal (%)", 0.0))
+        anotacoes = str(row.get("Anotações", ""))
+
+        formula_cot = gerar_formula_googlefinance(ativo, classe)
+        celula_cot = formula_cot if formula_cot else cotacao_manual
+
+        # Se não tiver quantidade (ex: Renda Fixa), grava o valor atual direto
+        if qtd > 0:
+            celula_total = f"=D{r_num}*E{r_num}"
+        else:
+            celula_total = float(row.get("Valor Atual (R$)", 0.0))
+
+        celula_peso_atual = f"=IFERROR((F{r_num}/SUM($F${linha_inicio_dados}:$F${linha_fim_dados}))*100; 0)"
+        celula_sinal = f"=IFERROR((G{r_num}/H{r_num})*100; 100)"
+
+        linhas_pat.append([
+            classe,
+            ativo,
+            setor,
+            qtd,
+            celula_cot,
+            celula_total,
+            celula_peso_atual,
+            peso_ideal,
+            celula_sinal,
+            anotacoes,
+        ])
+
+    sheet_pat.update(range_name="A1", values=linhas_pat, value_input_option="USER_ENTERED")
+
+    # 2. Cria a aba Alerta de Preços se ainda não existir
+    try:
+        spreadsheet.worksheet(WORKSHEET_ALERTAS)
+    except Exception:
+        sheet_alerta = spreadsheet.add_worksheet(title=WORKSHEET_ALERTAS, rows=100, cols=6)
+        linhas_alerta = [
+            ["Ativo", "Cotação atual", "Abaixo de:", "Acima de:"],
+        ]
+        for idx, row in df_ord.iterrows():
+            r_pat = linha_inicio_dados + idx
+            linhas_alerta.append([
+                str(row["Ativo"]).upper().strip(),
+                f"={WORKSHEET_PATRIMONIO}!E{r_pat}",
+                "",
+                "",
+            ])
+        sheet_alerta.update(range_name="A1", values=linhas_alerta, value_input_option="USER_ENTERED")
 @st.cache_data(ttl=300)
 def carregar_dados_planilha(spreadsheet_id: str):
     creds = obter_credenciais()
