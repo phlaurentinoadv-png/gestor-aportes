@@ -19,6 +19,118 @@ st.set_page_config(
     layout="wide",
     initial_sidebar_state="expanded",
 )
+st.markdown(
+    """
+    <style>
+    /* === PALETA EXECUTIVA 60-30-10 === */
+    /* 60% Azul Marinho Profundo (#0B192C) | 30% Marfim Suave (#F7F5F0) | 10% Ouro Antigo (#C5A059) */
+    .stApp {
+        background-color: #0B192C;
+        color: #F7F5F0;
+    }
+
+    /* Cards de Métricas em Marfim Suave com borda Ouro Antigo */
+    div[data-testid="stMetric"] {
+        background-color: #F7F5F0 !important;
+        border-left: 5px solid #C5A059 !important;
+        border-radius: 10px !important;
+        padding: 14px 16px !important;
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+    }
+    div[data-testid="stMetric"] label,
+    div[data-testid="stMetric"] [data-testid="stMetricLabel"] {
+        color: #102A43 !important;
+        font-weight: 600 !important;
+    }
+    div[data-testid="stMetric"] [data-testid="stMetricValue"] {
+        color: #0B192C !important;
+        font-weight: 700 !important;
+    }
+
+    /* Botões com Ouro Antigo */
+    .stButton > button[kind="primary"] {
+        background-color: #C5A059 !important;
+        color: #0B192C !important;
+        border: none !important;
+        font-weight: 700 !important;
+    }
+    .stButton > button[kind="primary"]:hover {
+        background-color: #D4B475 !important;
+        color: #0B192C !important;
+    }
+
+    /* Expanders (Caixas expansíveis) com borda Ouro Antigo */
+    div[data-testid="stExpander"] {
+        border: 1px solid rgba(197, 160, 89, 0.45) !important;
+        border-radius: 10px !important;
+        background-color: #112440 !important;
+    }
+
+    /* Abas estilizadas com destaque Ouro Antigo */
+    button[data-baseweb="tab"][aria-selected="true"] {
+        color: #C5A059 !important;
+        border-bottom-color: #C5A059 !important;
+        font-weight: 700 !important;
+    }
+
+    /* === AJUSTES ESPECÍFICOS PARA IPHONE E TELAS PEQUENAS === */
+    @media (max-width: 768px) {
+        /* Reduz margens laterais desperdiçadas no iPhone */
+        .block-container {
+            padding-top: 2.2rem !important;
+            padding-left: 0.85rem !important;
+            padding-right: 0.85rem !important;
+            padding-bottom: 2rem !important;
+        }
+
+        /* Ajusta tamanho dos títulos para não quebrar feio no celular */
+        h1 {
+            font-size: 1.55rem !important;
+            line-height: 1.2 !important;
+        }
+        h2, h3 {
+            font-size: 1.2rem !important;
+        }
+
+        /* Faz as abas deslizarem horizontalmente com o dedo sem empilhar */
+        div[data-baseweb="tab-list"] {
+            overflow-x: auto !important;
+            white-space: nowrap !important;
+            flex-wrap: nowrap !important;
+            -webkit-overflow-scrolling: touch;
+            gap: 6px;
+            padding-bottom: 4px;
+        }
+        button[data-baseweb="tab"] {
+            font-size: 0.85rem !important;
+            padding: 6px 10px !important;
+            flex-shrink: 0 !important;
+        }
+
+        /* Compacta os cards de métricas no iPhone */
+        div[data-testid="stMetric"] {
+            padding: 10px 12px !important;
+            margin-bottom: 8px !important;
+        }
+        div[data-testid="stMetric"] [data-testid="stMetricValue"] {
+            font-size: 1.35rem !important;
+        }
+
+        /* Evita zoom automático do Safari/iOS ao clicar em campos de texto/número */
+        input, select, textarea {
+            font-size: 16px !important;
+        }
+
+        /* Garante que tabelas rolem suavemente para os lados sem cortar a tela */
+        div[data-testid="stDataFrame"], div[data-testid="stTable"] {
+            overflow-x: auto !important;
+            -webkit-overflow-scrolling: touch;
+        }
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
 
 st.markdown('<meta name="google" content="notranslate">', unsafe_allow_html=True)
 
