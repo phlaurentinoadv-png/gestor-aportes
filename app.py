@@ -311,35 +311,109 @@ def ticker_para_yahoo(ativo: str, classe: str) -> str:
     return ""
 
 
-@st.cache_data(ttl=900)
-def obter_historico_comparativo(periodo_label: str, tickers_pesos: tuple, pct_cdi: float = 100.0):
+@st.cache_data(ttl=3600)
+def obter_historico_comparativo(periodo: str, tickers_pesos: tuple, pct_cdi: float = 100.0) -> pd.DataFrame:
     mapa_periodos = {
-        "1D": ("1d", "15m", 5),
-        "5D (1 Semana)": ("5d", "1h", 10),
-        "1 Mês": ("1mo", "1d", 35),
-        "6 Meses": ("6mo", "1d", 190),
-        "1 Ano": ("1y", "1d", 370),
+        "1D": ("5d", "15m", 10),
+        "5D (1 Semana)": ("5d", "1h", 15),
+        "1 Mês": ("1mo", "1d", 45),
+        "6 Meses": ("6mo", "1d", 200),
+        "1 Ano": ("1y", "1d", 380),
         "5 Anos": ("5y", "1wk", 1850),
+        "10 Anos": ("10y", "1mo", 3700),
+        "Máximo": ("max", "1mo", 7500),
     }
-    yf_period, yf_interval, dias_bcb = mapa_periodos[periodo_label]
+    yf_period, yf_interval, dias_bcb = mapa_periodos.get(periodo, ("6mo", "1d", 200))
 
-    df_res = pd.DataFrame()
-
-    # 1. Histórico do Ibovespa
+    # 1. Busca Ibovespa
     try:
-        hist_ibov = yf.Ticker("^BVSP").history(period=yf_period, interval=yf_interval)
-        if not hist_ibov.empty:
-            s_ibov = hist_ibov["Close"].dropna()
-            s_ibov.index = pd.to_datetime(s_ibov.index).tz_localize(None)
-            base_ibov = float(s_ibov.iloc[0])
-            if base_ibov > 0:
-                df_res["Ibovespa (%)"] = ((s_ibov / base_ibov) - 1.0) * 100.0
+        ibov_df = yf.download("^BVSP", period=yf_period, interval=yf_interval, progress=False, auto_adjust=True)
+        if isinstance(ibov_df.columns, pd.MultiIndex):
+            ibov_serie = ibov_df["Close"].iloc[:, 0]
+        else:
+            ibov_serie = ibov_df["Close"]
+        ibov_serie = ibov_serie.dropna()
+        if getattr(ibov_serie.index, "tz", None) is not None:
+            ibov_serie.index = ibov_serie.index.tz_localize(None)
+        if periodo == "1D" and len(ibov_serie) > 0:
+            ultimo_dia = ibov_serie.index[-1].date()
+            ibov_serie = ibov_serie[ibov_serie.index.date == ultimo_dia]
+    except Exception:
+        ibov_serie = pd.Series(dtype=float)
+
+    if ibov_serie.empty:
+        return pd.DataFrame()
+
+    idx_ref = ibov_serie.index
+    df_res = pd.DataFrame(index=idx_ref)
+    df_res["Ibovespa (%)"] = ((ibov_serie / ibov_serie.iloc[0]) - 1.0) * 100.0
+
+    # 2. Busca Carteira Ponderada
+    if tickers_pesos:
+        lista_tks = [t for t, _ in tickers_pesos]
+        pesos_map = {t: p for t, p in tickers_pesos}
+        try:
+            hist_ativos = yf.download(lista_tks, period=yf_period, interval=yf_interval, progress=False, auto_adjust=True)
+            if isinstance(hist_ativos.columns, pd.MultiIndex):
+                closes = hist_ativos["Close"]
+            else:
+                closes = hist_ativos[["Close"]].rename(columns={"Close": lista_tks[0]})
+
+            if getattr(closes.index, "tz", None) is not None:
+                closes.index = closes.index.tz_localize(None)
+
+            closes = closes.reindex(idx_ref).ffill().bfill()
+
+            soma_ponderada = pd.Series(0.0, index=idx_ref)
+            peso_valido_total = 0.0
+            for tk, peso in pesos_map.items():
+                if tk in closes.columns and closes[tk].notna().any():
+                    serie_tk = closes[tk].dropna()
+                    if not serie_tk.empty and serie_tk.iloc[0] > 0:
+                        ret_tk = (closes[tk] / closes[tk].iloc[0]) - 1.0
+                        soma_ponderada = soma_ponderada.add(ret_tk.fillna(0.0) * peso, fill_value=0.0)
+                        peso_valido_total += peso
+
+            if peso_valido_total > 0:
+                df_res["Minha Carteira (%)"] = (soma_ponderada / peso_valido_total) * 100.0
+        except Exception:
+            pass
+
+    # 3. Busca CDI Diário do Banco Central em fatias de até 5 anos para evitar bloqueio da API
+    try:
+        dt_fim = pd.Timestamp.now().normalize()
+        dt_inicio_total = min(idx_ref[0].normalize(), dt_fim - pd.Timedelta(days=dias_bcb))
+        partes_cdi = []
+        cursor_ini = dt_inicio_total
+
+        while cursor_ini <= dt_fim:
+            cursor_fim = min(cursor_ini + pd.Timedelta(days=1800), dt_fim)
+            url_bcb = (
+                f"https://api.bcb.gov.br/dados/serie/bcdata.sgs.12/dados?formato=json"
+                f"&dataInicial={cursor_ini.strftime('%d/%m/%Y')}&dataFinal={cursor_fim.strftime('%d/%m/%Y')}"
+            )
+            req = urllib.request.Request(url_bcb, headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                dados_bcb = json.loads(resp.read().decode("utf-8"))
+            if dados_bcb:
+                partes_cdi.append(pd.DataFrame(dados_bcb))
+            cursor_ini = cursor_fim + pd.Timedelta(days=1)
+
+        if partes_cdi:
+            df_cdi = pd.concat(partes_cdi, ignore_index=True).drop_duplicates(subset=["data"])
+            df_cdi["data"] = pd.to_datetime(df_cdi["data"], format="%d/%m/%Y")
+            df_cdi["fator"] = 1.0 + (df_cdi["valor"].astype(float) / 100.0) * (pct_cdi / 100.0)
+            df_cdi = df_cdi.set_index("data").sort_index()
+
+            cdi_alinhado = df_cdi["fator"].reindex(idx_ref.normalize(), fill_value=1.0)
+            if len(cdi_alinhado) > 0:
+                cdi_alinhado.iloc[0] = 1.0
+            cdi_acum = (cdi_alinhado.cumprod() - 1.0) * 100.0
+            df_res[f"CDI / CDB ({pct_cdi:.0f}%)"] = cdi_acum.values
     except Exception:
         pass
 
-    if df_res.empty:
-        return df_res
-
+    return df_res
     # 2. Histórico da Carteira (Backtest ponderado pelos ativos atuais)
     try:
         series_ativos = {}
