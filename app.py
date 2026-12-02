@@ -1681,14 +1681,27 @@ with aba_mercado:
             options=["CARTEIRAS RECOMENDADAS (GERAL)"] + ativos_carteira_lista,
         )
 
+        filtro_abertos = " -site:estadao.com.br -site:valor.globo.com -site:folha.uol.com.br -site:exame.com -site:oglobo.globo.com"
+
         if filtro_ativo == "CARTEIRAS RECOMENDADAS (GERAL)":
-            query_analistas = "(carteira recomendada OR recomendação) (ações OR dividendos OR FIIs) (BTG OR XP OR Itaú OR Genial OR Safra)"
+            query_analistas = "(carteira recomendada OR recomendação) (ações OR dividendos OR FIIs) (BTG OR XP OR Itaú OR Genial OR Safra)" + filtro_abertos
         else:
             ticker_limpo = filtro_ativo.replace(".SA", "")
-            query_analistas = f"{ticker_limpo} (recomendação OR preço-alvo OR análise OR BTG OR XP OR Itaú OR Genial)"
-        recs = buscar_noticias_rss(query_analistas, limite=8)
-        if not recs:
-            st.info("Nenhuma recomendação recente encontrada para essa busca.")
+            query_analistas = f"{ticker_limpo} (recomendação OR preço-alvo OR análise OR BTG OR XP OR Itaú OR Genial)" + filtro_abertos
+
+        recomendacoes = buscar_noticias_rss(query_analistas, limite=12)
+        fontes_bloqueadas = ["estadão", "estadao", "e-investidor", "einvestidor", "valor econômico", "valor economico", "folha", "exame", "o globo"]
+        recomendacoes_abertas = [
+            r for r in recomendacoes
+            if not any(b in r["fonte"].lower() or b in r["link"].lower() for b in fontes_bloqueadas)
+        ]
+
+        if not recomendacoes_abertas:
+            st.info("Nenhuma recomendação recente em portais abertos encontrada para essa busca.")
+        else:
+            for r in recomendacoes_abertas[:6]:
+                st.markdown(f"**[{r['titulo']}]({r['link']})**\n\n*{r['fonte']} • {r['data']}*")
+                st.divider()
         else:
             for r in recs:
                 st.markdown(f"📌 **[{r['titulo']}]({r['link']})**\n\n*{r['fonte']} • {r['data']}*")
