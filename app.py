@@ -1682,10 +1682,10 @@ with aba_mercado:
         )
 
         if filtro_ativo == "CARTEIRAS RECOMENDADAS (GERAL)":
-            query_analistas = "carteira recomendada ações dividendos FIIs BTG XP Itaú BBA Genial Safra"
+            query_analistas = "(carteira recomendada OR recomendação) (ações OR dividendos OR FIIs) (BTG OR XP OR Itaú OR Genial OR Safra)"
         else:
-            query_analistas = f"{filtro_ativo} recomendação preço-alvo BTG XP Itaú BBA Genial análise"
-
+            ticker_limpo = filtro_ativo.replace(".SA", "")
+            query_analistas = f"{ticker_limpo} (recomendação OR preço-alvo OR análise OR BTG OR XP OR Itaú OR Genial)"
         recs = buscar_noticias_rss(query_analistas, limite=8)
         if not recs:
             st.info("Nenhuma recomendação recente encontrada para essa busca.")
