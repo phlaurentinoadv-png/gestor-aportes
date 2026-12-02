@@ -1660,11 +1660,14 @@ with aba_mercado:
     with col_news:
         st.subheader("📰 Principais Notícias de Investimentos Hoje")
         st.caption("Atualizado automaticamente com as manchetes do mercado financeiro:")
-        noticias_dia = buscar_noticias_rss("Ibovespa bolsa de valores ações dividendos mercado financeiro", limite=8)
+        noticias_dia = buscar_noticias_rss("Ibovespa bolsa de valores ações dividendos mercado financeiro", limite=15)
         if not noticias_dia:
             st.info("Não foi possível carregar as notícias no momento.")
         else:
+            fontes_bloqueadas = ["estadão", "estadao", "valor econômico", "valor economico", "folha", "exame", "o globo"]
             for n in noticias_dia:
+                if any(b in n["fonte"].lower() for b in fontes_bloqueadas):
+                    continue
                 st.markdown(f"**[{n['titulo']}]({n['link']})**\n\n*{n['fonte']} • {n['data']}*")
                 st.divider()
 
