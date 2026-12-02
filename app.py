@@ -1702,7 +1702,4 @@ with aba_mercado:
             for r in recomendacoes_abertas[:6]:
                 st.markdown(f"**[{r['titulo']}]({r['link']})**\n\n*{r['fonte']} • {r['data']}*")
                 st.divider()
-        else:
-            for r in recs:
-                st.markdown(f"📌 **[{r['titulo']}]({r['link']})**\n\n*{r['fonte']} • {r['data']}*")
-                st.divider()
+        
