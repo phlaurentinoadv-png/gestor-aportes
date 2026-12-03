@@ -458,7 +458,10 @@ def obter_historico_comparativo(periodo: str, tickers_pesos: tuple, pct_cdi: flo
 @st.cache_data(ttl=600)
 @st.cache_data(ttl=86400)
 def obter_fundamentos_b3() -> dict:
-    """Busca indicadores fundamentalistas de Ações e FIIs no Fundamentus (cache de 24h)."""
+    """Busca indicadores fundamentalistas, Graham, Bazin, Margem Líquida e Vacância no Fundamentus (cache 24h)."""
+    import io
+    import math
+
     headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
     dados = {}
 
@@ -473,26 +476,83 @@ def obter_fundamentos_b3() -> dict:
         except Exception:
             return None
 
-    # 1. Ações (P/L, P/VP, DY, ROE)
+    # 1. Ações (P/L, P/VP, DY, ROE, Margem Líquida, Graham e Bazin)
     try:
         req = urllib.request.Request("https://www.fundamentus.com.br/resultado.php", headers=headers)
         with urllib.request.urlopen(req, timeout=12) as resp:
             html_acoes = resp.read().decode("iso-8859-1", errors="ignore")
-        import io
         df_ac = pd.read_html(io.StringIO(html_acoes), decimal=",", thousands=".")[0]
+
         for _, row in df_ac.iterrows():
             tk = str(row.get("Papel", "")).strip().upper()
-            if tk:
-                dados[tk] = {
-                    "Tipo": "Ação",
-                    "P/L": _limpar_num(row.get("P/L")),
-                    "P/VP": _limpar_num(row.get("P/VP")),
-                    "DY (%)": _limpar_num(row.get("Div.Yield")),
-                    "ROE (%)": _limpar_num(row.get("ROE")),
-                }
+            if not tk:
+                continue
+
+            cot = _limpar_num(row.get("Cotação"))
+            pl = _limpar_num(row.get("P/L"))
+            pvp = _limpar_num(row.get("P/VP"))
+            dy = _limpar_num(row.get("Div.Yield"))
+            roe = _limpar_num(row.get("ROE"))
+            mrg_liq = _limpar_num(row.get("Mrg. Líq."))
+
+            # Preço Teto (Método Bazin - meta de 6% a.a.)
+            bazin = (cot * (dy / 100.0) / 0.06) if (cot and dy and cot > 0 and dy > 0) else None
+
+            # Preço Justo (Fórmula de Graham: sqrt(22.5 * LPA * VPA))
+            graham = None
+            if cot and pl and pvp and cot > 0 and pl > 0 and pvp > 0:
+                lpa = cot / pl
+                vpa = cot / pvp
+                graham = math.sqrt(22.5 * lpa * vpa)
+
+            dados[tk] = {
+                "Tipo": "Ação",
+                "Cotação": cot,
+                "P/L": pl,
+                "P/VP": pvp,
+                "DY (%)": dy,
+                "ROE (%)": roe,
+                "Margem Líq. (%)": mrg_liq,
+                "Vacância (%)": None,
+                "Preço Teto (Bazin)": bazin,
+                "Preço Justo (Graham)": graham,
+            }
     except Exception:
         pass
 
+    # 2. FIIs (P/VP, DY, Vacância Média e Bazin)
+    try:
+        req = urllib.request.Request("https://www.fundamentus.com.br/fii_resultado.php", headers=headers)
+        with urllib.request.urlopen(req, timeout=12) as resp:
+            html_fii = resp.read().decode("iso-8859-1", errors="ignore")
+        df_fii = pd.read_html(io.StringIO(html_fii), decimal=",", thousands=".")[0]
+
+        for _, row in df_fii.iterrows():
+            tk = str(row.get("Papel", "")).strip().upper()
+            if not tk:
+                continue
+
+            cot = _limpar_num(row.get("Cotação"))
+            pvp = _limpar_num(row.get("P/VP"))
+            dy = _limpar_num(row.get("Dividend Yield"))
+            vacancia = _limpar_num(row.get("Vacância Média"))
+
+            dados[tk] = {
+                "Tipo": "FII",
+                "Cotação": cot,
+                "P/L": None,
+                "P/VP": pvp,
+                "DY (%)": dy,
+                "ROE (%)": None,
+                "Margem Líq. (%)": None,
+                "Vacância (%)": vacancia,
+                "Preço Teto (Bazin)": None,
+                "Preço Justo (Graham)": None,
+            }
+    except Exception:
+        pass
+
+    return dados
     # 2. Fundos Imobiliários - FIIs (P/VP, DY)
     try:
         req = urllib.request.Request("https://www.fundamentus.com.br/fii_resultado.php", headers=headers)
