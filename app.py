@@ -465,6 +465,8 @@ def obter_fundamentos_b3() -> dict:
     def _limpar_num(val):
         if pd.isna(val):
             return None
+            if isinstance(val, (int, float)):
+            return float(val)
         s = str(val).replace("%", "").replace(".", "").replace(",", ".").strip()
         try:
             return float(s)
