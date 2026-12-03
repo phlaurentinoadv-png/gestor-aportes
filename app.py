@@ -476,7 +476,8 @@ def obter_fundamentos_b3() -> dict:
         req = urllib.request.Request("https://www.fundamentus.com.br/resultado.php", headers=headers)
         with urllib.request.urlopen(req, timeout=12) as resp:
             html_acoes = resp.read().decode("iso-8859-1", errors="ignore")
-        df_ac = pd.read_html(html_acoes, decimal=",", thousands=".")[0]
+        import io
+df_ac = pd.read_html(io.StringIO(html_acoes), decimal=",", thousands=".")[0]
         for _, row in df_ac.iterrows():
             tk = str(row.get("Papel", "")).strip().upper()
             if tk:
@@ -495,7 +496,7 @@ def obter_fundamentos_b3() -> dict:
         req = urllib.request.Request("https://www.fundamentus.com.br/fii_resultado.php", headers=headers)
         with urllib.request.urlopen(req, timeout=12) as resp:
             html_fii = resp.read().decode("iso-8859-1", errors="ignore")
-        df_fii = pd.read_html(html_fii, decimal=",", thousands=".")[0]
+        df_fii = pd.read_html(io.StringIO(html_fii), decimal=",", thousands=".")[0]
         for _, row in df_fii.iterrows():
             tk = str(row.get("Papel", "")).strip().upper()
             if tk:
