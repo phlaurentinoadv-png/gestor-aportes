@@ -509,7 +509,38 @@ def obter_fundamentos_b3() -> dict:
     except Exception:
         pass
 
-    return dados
+    return dados    
+    @st.cache_data(ttl=600)
+def obter_indicadores_mercado():
+    dados = {
+        "dolar_val": 0.0, "dolar_var": 0.0,
+        "ibov_val": 0.0, "ibov_var": 0.0,
+        "cdi_12m": 0.0, "selic_meta": 0.0,
+    }
+    try:
+        tk_ibov = yf.Ticker("^BVSP").history(period="5d")
+        if len(tk_ibov) >= 2:
+            atual = float(tk_ibov["Close"].iloc[-1])
+            ant = float(tk_ibov["Close"].iloc[-2])
+            dados["ibov_val"] = atual
+            dados["ibov_var"] = ((atual - ant) / ant) * 100
+        elif len(tk_ibov) == 1:
+            dados["ibov_val"] = float(tk_ibov["Close"].iloc[-1])
+    except Exception:
+        pass
+
+    try:
+        tk_usd = yf.Ticker("BRL=X").history(period="5d")
+        if len(tk_usd) >= 2:
+            atual = float(tk_usd["Close"].iloc[-1])
+            ant = float(tk_usd["Close"].iloc[-2])
+            dados["dolar_val"] = atual
+            dados["dolar_var"] = ((atual - ant) / ant) * 100
+        elif len(tk_usd) == 1:
+            dados["dolar_val"] = float(tk_usd["Close"].iloc[-1])
+    except Exception:
+        pass
+
     # Busca Selic Meta e CDI acumulado 12m direto da API oficial do Banco Central (SGS)
     try:
         url_selic = "https://api.bcb.gov.br/dados/serie/bcdata.sgs.432/dados/ultimos/1?formato=json"
@@ -535,7 +566,6 @@ def obter_fundamentos_b3() -> dict:
         pass
 
     return dados
-
 
 @st.cache_data(ttl=900)
 @st.cache_data(ttl=600)
