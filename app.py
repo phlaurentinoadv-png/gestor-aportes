@@ -456,36 +456,60 @@ def obter_historico_comparativo(periodo: str, tickers_pesos: tuple, pct_cdi: flo
 
     return df_res
 @st.cache_data(ttl=600)
-def obter_indicadores_mercado():
-    dados = {
-        "dolar_val": 0.0, "dolar_var": 0.0,
-        "ibov_val": 0.0, "ibov_var": 0.0,
-        "cdi_12m": 0.0, "selic_meta": 0.0,
-    }
+@st.cache_data(ttl=86400)
+def obter_fundamentos_b3() -> dict:
+    """Busca indicadores fundamentalistas de Ações e FIIs no Fundamentus (cache de 24h)."""
+    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
+    dados = {}
+
+    def _limpar_num(val):
+        if pd.isna(val):
+            return None
+        s = str(val).replace("%", "").replace(".", "").replace(",", ".").strip()
+        try:
+            return float(s)
+        except Exception:
+            return None
+
+    # 1. Ações (P/L, P/VP, DY, ROE)
     try:
-        tk_ibov = yf.Ticker("^BVSP").history(period="5d")
-        if len(tk_ibov) >= 2:
-            atual = float(tk_ibov["Close"].iloc[-1])
-            ant = float(tk_ibov["Close"].iloc[-2])
-            dados["ibov_val"] = atual
-            dados["ibov_var"] = ((atual - ant) / ant) * 100
-        elif len(tk_ibov) == 1:
-            dados["ibov_val"] = float(tk_ibov["Close"].iloc[-1])
+        req = urllib.request.Request("https://www.fundamentus.com.br/resultado.php", headers=headers)
+        with urllib.request.urlopen(req, timeout=12) as resp:
+            html_acoes = resp.read().decode("iso-8859-1", errors="ignore")
+        df_ac = pd.read_html(html_acoes, decimal=",", thousands=".")[0]
+        for _, row in df_ac.iterrows():
+            tk = str(row.get("Papel", "")).strip().upper()
+            if tk:
+                dados[tk] = {
+                    "Tipo": "Ação",
+                    "P/L": _limpar_num(row.get("P/L")),
+                    "P/VP": _limpar_num(row.get("P/VP")),
+                    "DY (%)": _limpar_num(row.get("Div.Yield")),
+                    "ROE (%)": _limpar_num(row.get("ROE")),
+                }
     except Exception:
         pass
 
+    # 2. Fundos Imobiliários - FIIs (P/VP, DY)
     try:
-        tk_usd = yf.Ticker("BRL=X").history(period="5d")
-        if len(tk_usd) >= 2:
-            atual = float(tk_usd["Close"].iloc[-1])
-            ant = float(tk_usd["Close"].iloc[-2])
-            dados["dolar_val"] = atual
-            dados["dolar_var"] = ((atual - ant) / ant) * 100
-        elif len(tk_usd) == 1:
-            dados["dolar_val"] = float(tk_usd["Close"].iloc[-1])
+        req = urllib.request.Request("https://www.fundamentus.com.br/fii_resultado.php", headers=headers)
+        with urllib.request.urlopen(req, timeout=12) as resp:
+            html_fii = resp.read().decode("iso-8859-1", errors="ignore")
+        df_fii = pd.read_html(html_fii, decimal=",", thousands=".")[0]
+        for _, row in df_fii.iterrows():
+            tk = str(row.get("Papel", "")).strip().upper()
+            if tk:
+                dados[tk] = {
+                    "Tipo": "FII",
+                    "P/L": None,
+                    "P/VP": _limpar_num(row.get("P/VP")),
+                    "DY (%)": _limpar_num(row.get("Dividend Yield")),
+                    "ROE (%)": None,
+                }
     except Exception:
         pass
 
+    return dados
     # Busca Selic Meta e CDI acumulado 12m direto da API oficial do Banco Central (SGS)
     try:
         url_selic = "https://api.bcb.gov.br/dados/serie/bcdata.sgs.432/dados/ultimos/1?formato=json"
