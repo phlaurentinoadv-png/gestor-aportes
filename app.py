@@ -1503,7 +1503,7 @@ with aba_equilibrio:
             "Meta Equilíbrio (R$)": st.column_config.NumberColumn("Valor Ideal (R$)", format="R$ %.2f"),
         },
     )
-st.divider()
+    st.divider()
     st.subheader("📊 Indicadores Fundamentalistas B3 (Fundamentus)")
     st.caption("Múltiplos atualizados diariamente para Ações e FIIs da sua carteira:")
 
