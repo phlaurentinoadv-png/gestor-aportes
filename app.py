@@ -477,7 +477,7 @@ def obter_fundamentos_b3() -> dict:
         with urllib.request.urlopen(req, timeout=12) as resp:
             html_acoes = resp.read().decode("iso-8859-1", errors="ignore")
         import io
-df_ac = pd.read_html(io.StringIO(html_acoes), decimal=",", thousands=".")[0]
+        df_ac = pd.read_html(io.StringIO(html_acoes), decimal=",", thousands=".")[0]
         for _, row in df_ac.iterrows():
             tk = str(row.get("Papel", "")).strip().upper()
             if tk:
