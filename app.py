@@ -512,7 +512,57 @@ def obter_fundamentos_b3() -> dict:
     except Exception:
         pass
 
-    return dados    
+    return dados
+@st.cache_data(ttl=86400)
+def obter_agenda_proventos(lista_ativos: tuple) -> list:
+    """Busca meses de pagamento e último provento (Data-Com) via yfinance (cache 24h)."""
+    meses_pt = {
+        1: "Jan", 2: "Fev", 3: "Mar", 4: "Abr", 5: "Mai", 6: "Jun",
+        7: "Jul", 8: "Ago", 9: "Set", 10: "Out", 11: "Nov", 12: "Dez"
+    }
+    resultados = []
+
+    for tk_orig, classe in lista_ativos:
+        tk_limpo = str(tk_orig).strip().upper()
+        if not tk_limpo or "RENDA FIXA" in str(classe).upper():
+            continue
+
+        # Adiciona .SA automaticamente para ativos da B3 (Ações e FIIs)
+        eh_b3 = any(c in str(classe).upper() for c in ["AÇÕES", "ACOES", "FUNDOS", "FII"])
+        tk_yf = f"{tk_limpo}.SA" if (eh_b3 and not tk_limpo.endswith(".SA")) else tk_limpo
+
+        try:
+            divs = yf.Ticker(tk_yf).dividends
+            if divs is None or divs.empty:
+                continue
+
+            limite_12m = pd.Timestamp.now(tz=divs.index.tz) - pd.DateOffset(months=12)
+            divs_12m = divs[divs.index >= limite_12m]
+
+            if divs_12m.empty:
+                continue
+
+            meses_unicos = sorted(divs_12m.index.month.unique())
+            if len(meses_unicos) >= 10:
+                freq_txt = "Mensal (todo mês)"
+            else:
+                freq_txt = ", ".join(meses_pt[m] for m in meses_unicos)
+
+            ultima_data = divs_12m.index[-1]
+            ultimo_val = float(divs_12m.iloc[-1])
+            moeda = "R$" if tk_yf.endswith(".SA") else "US$"
+
+            resultados.append({
+                "Ativo": tk_limpo,
+                "Classe": classe,
+                "Meses de Pagamento": freq_txt,
+                "Última Data-Com": ultima_data.strftime("%d/%m/%Y"),
+                "Último Valor": f"{moeda} {ultimo_val:.4f}",
+            })
+        except Exception:
+            continue
+
+    return resultados
 @st.cache_data(ttl=600)
 def obter_indicadores_mercado():
     dados = {
