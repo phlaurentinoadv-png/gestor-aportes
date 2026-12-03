@@ -1503,7 +1503,43 @@ with aba_equilibrio:
             "Meta Equilíbrio (R$)": st.column_config.NumberColumn("Valor Ideal (R$)", format="R$ %.2f"),
         },
     )
+st.divider()
+    st.subheader("📊 Indicadores Fundamentalistas B3 (Fundamentus)")
+    st.caption("Múltiplos atualizados diariamente para Ações e FIIs da sua carteira:")
 
+    fundamentos_map = obter_fundamentos_b3()
+    if fundamentos_map:
+        linhas_fund = []
+        for _, r_at in df_exibir.iterrows():
+            tk_limpo = str(r_at.get("Ativo", "")).replace(".SA", "").strip().upper()
+            if tk_limpo in fundamentos_map:
+                info_f = fundamentos_map[tk_limpo]
+                linhas_fund.append({
+                    "Ativo": tk_limpo,
+                    "Categoria": info_f["Tipo"],
+                    "P/L": info_f["P/L"],
+                    "P/VP": info_f["P/VP"],
+                    "DY 12m (%)": info_f["DY (%)"],
+                    "ROE (%)": info_f["ROE (%)"],
+                })
+
+        if linhas_fund:
+            df_fund_view = pd.DataFrame(linhas_fund).drop_duplicates(subset=["Ativo"])
+            st.dataframe(
+                df_fund_view,
+                use_container_width=True,
+                hide_index=True,
+                column_config={
+                    "P/L": st.column_config.NumberColumn("P/L", format="%.2f"),
+                    "P/VP": st.column_config.NumberColumn("P/VP", format="%.2f"),
+                    "DY 12m (%)": st.column_config.NumberColumn("DY (12m)", format="%.2f%%"),
+                    "ROE (%)": st.column_config.NumberColumn("ROE", format="%.2f%%"),
+                },
+            )
+        else:
+            st.info("Nenhum ativo da B3 (Ação ou FII) selecionado no filtro atual.")
+    else:
+        st.warning("Não foi possível carregar a tabela do Fundamentus no momento.")
 with aba_evolucao:
     st.subheader("📈 Evolução Comparativa: Carteira vs. Ibovespa vs. CDI / CDB")
     st.caption("Rentabilidade acumulada (%) partindo da base 0% no início do período selecionado.")
