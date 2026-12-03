@@ -510,7 +510,7 @@ def obter_fundamentos_b3() -> dict:
         pass
 
     return dados    
-    @st.cache_data(ttl=600)
+@st.cache_data(ttl=600)
 def obter_indicadores_mercado():
     dados = {
         "dolar_val": 0.0, "dolar_var": 0.0,
