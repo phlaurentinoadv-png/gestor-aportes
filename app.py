@@ -1630,10 +1630,15 @@ with aba_equilibrio:
                 linhas_fund.append({
                     "Ativo": tk_limpo,
                     "Categoria": info_f["Tipo"],
-                    "P/L": info_f["P/L"],
-                    "P/VP": info_f["P/VP"],
-                    "DY 12m (%)": info_f["DY (%)"],
-                    "ROE (%)": info_f["ROE (%)"],
+                    "Cotação": info_f.get("Cotação"),
+                    "P/L": info_f.get("P/L"),
+                    "P/VP": info_f.get("P/VP"),
+                    "DY 12m (%)": info_f.get("DY (%)"),
+                    "ROE (%)": info_f.get("ROE (%)"),
+                    "Margem Líq. (%)": info_f.get("Margem Líq. (%)"),
+                    "Vacância (%)": info_f.get("Vacância (%)"),
+                    "Teto Bazin (R$)": info_f.get("Preço Teto (Bazin)"),
+                    "Justo Graham (R$)": info_f.get("Preço Justo (Graham)"),
                 })
 
         if linhas_fund:
@@ -1643,10 +1648,15 @@ with aba_equilibrio:
                 use_container_width=True,
                 hide_index=True,
                 column_config={
+                    "Cotação": st.column_config.NumberColumn("Cotação", format="R$ %.2f"),
                     "P/L": st.column_config.NumberColumn("P/L", format="%.2f"),
                     "P/VP": st.column_config.NumberColumn("P/VP", format="%.2f"),
                     "DY 12m (%)": st.column_config.NumberColumn("DY (12m)", format="%.2f%%"),
                     "ROE (%)": st.column_config.NumberColumn("ROE", format="%.2f%%"),
+                    "Margem Líq. (%)": st.column_config.NumberColumn("Mrg. Líq.", format="%.2f%%"),
+                    "Vacância (%)": st.column_config.NumberColumn("Vacância", format="%.2f%%"),
+                    "Teto Bazin (R$)": st.column_config.NumberColumn("Teto Bazin (6%)", format="R$ %.2f"),
+                    "Justo Graham (R$)": st.column_config.NumberColumn("Justo Graham", format="R$ %.2f"),
                 },
             )
         else:
