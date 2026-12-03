@@ -1593,6 +1593,21 @@ with aba_equilibrio:
             st.info("Nenhum ativo da B3 (Ação ou FII) selecionado no filtro atual.")
     else:
         st.warning("Não foi possível carregar a tabela do Fundamentus no momento.")
+    st.divider()
+    st.subheader("📅 Agenda de Proventos (Últimos 12 meses)")
+    st.caption("Meses recorrentes e última Data-Com registrada no Yahoo Finance:")
+
+    pares_ativos = tuple(
+        sorted(set(zip(df_exibir["Ativo"].astype(str), df_exibir["Classe"].astype(str))))
+    )
+    with st.spinner("Consultando histórico de proventos..."):
+        dados_prov = obter_agenda_proventos(pares_ativos)
+
+    if dados_prov:
+        df_prov_view = pd.DataFrame(dados_prov)
+        st.dataframe(df_prov_view, use_container_width=True, hide_index=True)
+    else:
+        st.info("Nenhum histórico de proventos encontrado para os ativos filtrados.")
 with aba_evolucao:
     st.subheader("📈 Evolução Comparativa: Carteira vs. Ibovespa vs. CDI / CDB")
     st.caption("Rentabilidade acumulada (%) partindo da base 0% no início do período selecionado.")
