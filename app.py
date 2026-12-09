@@ -1780,18 +1780,57 @@ with aba_equilibrio:
     else:
         st.warning("Não foi possível carregar a tabela do Fundamentus no momento.")
     st.divider()
-    st.subheader("📅 Agenda de Proventos (Últimos 12 meses)")
-    st.caption("Meses recorrentes e última Data-Com registrada no Yahoo Finance:")
+    st.subheader("📅 Calendário de Proventos (Últimos 12 meses)")
+    st.caption("Meses recorrentes de pagamento (Data-Com via Yahoo Finance) organizados em calendário:")
 
     pares_ativos = tuple(
         sorted(set(zip(df_exibir["Ativo"].astype(str), df_exibir["Classe"].astype(str))))
     )
-    with st.spinner("Consultando histórico de proventos..."):
+    with st.spinner("Montando calendário de proventos..."):
         dados_prov = obter_agenda_proventos(pares_ativos)
 
     if dados_prov:
-        df_prov_view = pd.DataFrame(dados_prov)
-        st.dataframe(df_prov_view, use_container_width=True, hide_index=True)
+        ordem_meses = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"]
+        nomes_completos = {
+            "Jan": "Janeiro", "Fev": "Fevereiro", "Mar": "Março", "Abr": "Abril",
+            "Mai": "Maio", "Jun": "Junho", "Jul": "Julho", "Ago": "Agosto",
+            "Set": "Setembro", "Out": "Outubro", "Nov": "Novembro", "Dez": "Dezembro"
+        }
+
+        mapa_meses = {m: [] for m in ordem_meses}
+        linhas_matriz = []
+
+        for item in dados_prov:
+            ativo = item["Ativo"]
+            freq = item["Meses de Pagamento"]
+            meses_ativo = ordem_meses if "Mensal" in freq else [m.strip() for m in freq.split(",") if m.strip() in ordem_meses]
+
+            linha_m = {"Ativo": ativo, "Último Valor": item["Último Valor"]}
+            for m in ordem_meses:
+                if m in meses_ativo:
+                    mapa_meses[m].append(ativo)
+                    linha_m[m] = "💰"
+                else:
+                    linha_m[m] = "—"
+            linhas_matriz.append(linha_m)
+
+        # 1. Calendário Visual em grade (3 linhas x 4 colunas)
+        for i in range(0, 12, 4):
+            cols_cal = st.columns(4)
+            for j, mes_sigla in enumerate(ordem_meses[i:i + 4]):
+                ativos_mes = sorted(set(mapa_meses[mes_sigla]))
+                with cols_cal[j]:
+                    with st.container(border=True):
+                        st.markdown(f"**🗓️ {nomes_completos[mes_sigla]}** ({len(ativos_mes)})")
+                        if ativos_mes:
+                            st.caption(", ".join(ativos_mes))
+                        else:
+                            st.caption("Sem proventos previstos")
+
+        # 2. Matriz Anual (Ativo x Meses)
+        with st.expander("📋 Ver Matriz Completa (Ativo x Mês) e Última Data-Com", expanded=False):
+            st.dataframe(pd.DataFrame(linhas_matriz), use_container_width=True, hide_index=True)
+            st.dataframe(pd.DataFrame(dados_prov), use_container_width=True, hide_index=True)
     else:
         st.info("Nenhum histórico de proventos encontrado para os ativos filtrados.")
 with aba_evolucao:
