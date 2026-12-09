@@ -2115,9 +2115,39 @@ with aba_graficos:
     st.caption("Simule o crescimento do patrimônio e da renda mensal em dividendos reinvestindo os proventos:")
 
     pat_inicial_sim = float(df_exibir["Valor Atual (R$)"].sum()) if ("df_exibir" in locals() and not df_exibir.empty) else 10000.0
+
+    # Calcula o DY médio ponderado real dos ativos B3 da sua carteira (usando o cache do Fundamentus)
+    dy_padrao = 8.5
+    origem_dy = "estimativa padrão"
+    try:
+        fund_sim = obter_fundamentos_b3()
+        if fund_sim and "df_exibir" in locals() and not df_exibir.empty:
+            soma_val_dy = 0.0
+            soma_pesos_dy = 0.0
+            for _, r_sim in df_exibir.iterrows():
+                tk_s = str(r_sim.get("Ativo", "")).replace(".SA", "").strip().upper()
+                val_s = float(r_sim.get("Valor Atual (R$)", 0.0))
+                if tk_s in fund_sim and val_s > 0:
+                    dy_at = fund_sim[tk_s].get("DY (%)")
+                    if dy_at is not None and dy_at > 0:
+                        soma_val_dy += val_s * float(dy_at)
+                        soma_pesos_dy += val_s
+            if soma_pesos_dy > 0:
+                dy_real = round(soma_val_dy / soma_pesos_dy, 2)
+                dy_padrao = min(max(dy_real, 2.0), 15.0)
+                origem_dy = f"média ponderada real da sua carteira B3: {dy_real:.2f}%"
+    except Exception:
+        pass
+
     cs1, cs2, cs3 = st.columns(3)
     aporte_mensal = cs1.number_input("Aporte Mensal (R$)", min_value=0.0, value=1000.0, step=100.0)
-    dy_anual_sim = cs2.slider("DY Médio Anual Estimado (%)", min_value=2.0, max_value=15.0, value=8.5, step=0.5)
+    dy_anual_sim = cs2.slider(
+        f"DY Médio Anual (%) — {origem_dy}",
+        min_value=2.0,
+        max_value=15.0,
+        value=float(dy_padrao),
+        step=0.1,
+    )
     anos_sim = cs3.slider("Horizonte (Anos)", min_value=1, max_value=30, value=10)
 
     taxa_mensal = (1.0 + dy_anual_sim / 100.0) ** (1.0 / 12.0) - 1.0
@@ -2128,7 +2158,7 @@ with aba_graficos:
             saldo = saldo * (1.0 + taxa_mensal) + aporte_mensal
         renda_mensal_est = (saldo * (dy_anual_sim / 100.0)) / 12.0
         projecao.append({
-            "Ano": f"Ano {ano}",
+            "Ano": f"Ano {ano:02d}",
             "Patrimônio Projetado (R$)": round(saldo, 2),
             "Renda Passiva Mensal (R$)": round(renda_mensal_est, 2),
         })
