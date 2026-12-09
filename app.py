@@ -1623,40 +1623,156 @@ with aba_equilibrio:
     fundamentos_map = obter_fundamentos_b3()
     if fundamentos_map:
         linhas_fund = []
+        alertas_compra = []
+
         for _, r_at in df_exibir.iterrows():
             tk_limpo = str(r_at.get("Ativo", "")).replace(".SA", "").strip().upper()
             if tk_limpo in fundamentos_map:
                 info_f = fundamentos_map[tk_limpo]
+                tipo = info_f.get("Tipo", "Ação")
+                cot = info_f.get("Cotação")
+                pl = info_f.get("P/L")
+                pvp = info_f.get("P/VP")
+                dy = info_f.get("DY (%)")
+                roe = info_f.get("ROE (%)")
+                mrg = info_f.get("Margem Líq. (%)")
+                vac = info_f.get("Vacância (%)")
+                bazin = info_f.get("Preço Teto (Bazin)")
+                graham = info_f.get("Preço Justo (Graham)")
+
+                # --- Motor de Score (Nível 1) ---
+                nota = 0.0
+                abaixo_teto = False
+
+                if tipo == "Ação":
+                    if pl is not None and 0 < pl <= 12:
+                        nota += 2.0
+                    elif pl is not None and 12 < pl <= 18:
+                        nota += 1.0
+
+                    if pvp is not None and 0 < pvp <= 1.5:
+                        nota += 2.0
+                    elif pvp is not None and 1.5 < pvp <= 2.5:
+                        nota += 1.0
+
+                    if dy is not None and dy >= 6.0:
+                        nota += 2.0
+                    elif dy is not None and dy >= 4.0:
+                        nota += 1.0
+
+                    if roe is not None and roe >= 15.0:
+                        nota += 2.0
+                    elif roe is not None and roe >= 10.0:
+                        nota += 1.0
+
+                    # Margem líquida (bancos vêm com 0.0% no Fundamentus; não penaliza se ROE >= 12%)
+                    if mrg is not None and mrg >= 10.0:
+                        nota += 1.0
+                    elif (mrg is None or mrg == 0.0) and roe is not None and roe >= 12.0:
+                        nota += 1.0
+
+                    # Desconto frente ao Preço-Teto (Bazin) ou Preço Justo (Graham)
+                    if cot and bazin and cot < bazin:
+                        abaixo_teto = True
+                        nota += 1.0
+                    elif cot and graham and cot < graham:
+                        nota += 1.0
+
+                    if nota >= 7.0 and abaixo_teto:
+                        sinal = "🟢 COMPRA (Abaixo do Teto)"
+                        alertas_compra.append(
+                            f"**{tk_limpo}** (Ação | Nota {nota:.1f}) — Cotação R$ {cot:.2f} abaixo do Teto Bazin R$ {bazin:.2f}"
+                        )
+                    elif nota >= 7.0:
+                        sinal = "🟢 Bons Fundamentos"
+                        alertas_compra.append(
+                            f"**{tk_limpo}** (Ação | Nota {nota:.1f}) — Fundamentos sólidos para acompanhar"
+                        )
+                    elif nota >= 4.0:
+                        sinal = "🟡 Atenção"
+                    else:
+                        sinal = "🔴 Alerta"
+
+                else:  # FII
+                    if pvp is not None and 0 < pvp <= 1.0:
+                        nota += 4.0
+                        abaixo_teto = True
+                    elif pvp is not None and 1.0 < pvp <= 1.05:
+                        nota += 2.0
+
+                    if dy is not None and dy >= 10.0:
+                        nota += 3.0
+                    elif dy is not None and dy >= 8.0:
+                        nota += 2.0
+                    elif dy is not None and dy >= 6.0:
+                        nota += 1.0
+
+                    if vac is None:
+                        nota += 2.0  # FII de papel / sem vacância física informada
+                    elif vac <= 5.0:
+                        nota += 3.0
+                    elif vac <= 12.0:
+                        nota += 1.5
+
+                    if nota >= 7.0 and abaixo_teto:
+                        sinal = "🟢 COMPRA (P/VP ≤ 1)"
+                        alertas_compra.append(
+                            f"**{tk_limpo}** (FII | Nota {nota:.1f}) — Descontado com P/VP {pvp:.2f} e DY {dy:.2f}%"
+                        )
+                    elif nota >= 7.0:
+                        sinal = "🟢 Bons Fundamentos"
+                    elif nota >= 4.0:
+                        sinal = "🟡 Atenção"
+                    else:
+                        sinal = "🔴 Alerta"
+
                 linhas_fund.append({
                     "Ativo": tk_limpo,
-                    "Categoria": info_f["Tipo"],
-                    "Cotação": info_f.get("Cotação"),
-                    "P/L": info_f.get("P/L"),
-                    "P/VP": info_f.get("P/VP"),
-                    "DY 12m (%)": info_f.get("DY (%)"),
-                    "ROE (%)": info_f.get("ROE (%)"),
-                    "Margem Líq. (%)": info_f.get("Margem Líq. (%)"),
-                    "Vacância (%)": info_f.get("Vacância (%)"),
-                    "Teto Bazin (R$)": info_f.get("Preço Teto (Bazin)"),
-                    "Justo Graham (R$)": info_f.get("Preço Justo (Graham)"),
+                    "Categoria": tipo,
+                    "Nota": round(nota, 1),
+                    "Sinal": sinal,
+                    "Cotação": cot,
+                    "Teto Bazin (R$)": bazin,
+                    "Justo Graham (R$)": graham,
+                    "P/L": pl,
+                    "P/VP": pvp,
+                    "DY 12m (%)": dy,
+                    "ROE (%)": roe,
+                    "Margem Líq. (%)": mrg,
+                    "Vacância (%)": vac,
                 })
 
         if linhas_fund:
-            df_fund_view = pd.DataFrame(linhas_fund).drop_duplicates(subset=["Ativo"])
+            # --- Painel de Alertas de Compra ---
+            alertas_unicos = list(dict.fromkeys(alertas_compra))
+            if alertas_unicos:
+                st.success(
+                    "🔔 **Alertas de Compra (Bons Fundamentos & Preço-Teto):**\n\n"
+                    + "\n".join(f"- {al}" for al in alertas_unicos)
+                )
+            else:
+                st.info("Nenhum ativo filtrado atingiu nota ≥ 7,0 para alerta de compra no momento.")
+
+            df_fund_view = (
+                pd.DataFrame(linhas_fund)
+                .drop_duplicates(subset=["Ativo"])
+                .sort_values(by="Nota", ascending=False)
+            )
             st.dataframe(
                 df_fund_view,
                 use_container_width=True,
                 hide_index=True,
                 column_config={
+                    "Nota": st.column_config.NumberColumn("Nota (0-10)", format="%.1f"),
                     "Cotação": st.column_config.NumberColumn("Cotação", format="R$ %.2f"),
+                    "Teto Bazin (R$)": st.column_config.NumberColumn("Teto Bazin (6%)", format="R$ %.2f"),
+                    "Justo Graham (R$)": st.column_config.NumberColumn("Justo Graham", format="R$ %.2f"),
                     "P/L": st.column_config.NumberColumn("P/L", format="%.2f"),
                     "P/VP": st.column_config.NumberColumn("P/VP", format="%.2f"),
                     "DY 12m (%)": st.column_config.NumberColumn("DY (12m)", format="%.2f%%"),
                     "ROE (%)": st.column_config.NumberColumn("ROE", format="%.2f%%"),
                     "Margem Líq. (%)": st.column_config.NumberColumn("Mrg. Líq.", format="%.2f%%"),
                     "Vacância (%)": st.column_config.NumberColumn("Vacância", format="%.2f%%"),
-                    "Teto Bazin (R$)": st.column_config.NumberColumn("Teto Bazin (6%)", format="R$ %.2f"),
-                    "Justo Graham (R$)": st.column_config.NumberColumn("Justo Graham", format="R$ %.2f"),
                 },
             )
         else:
