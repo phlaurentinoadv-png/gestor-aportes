@@ -2074,7 +2074,7 @@ with aba_graficos:
             yaxis=dict(title=""),
         )
         st.plotly_chart(fig_setor, use_container_width=True)
-st.divider()
+    st.divider()
     st.subheader("🎯 Radar de Concentração (Setor e Classe)")
 
     if "df_exibir" in locals() and not df_exibir.empty:
