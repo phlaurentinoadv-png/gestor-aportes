@@ -2074,7 +2074,71 @@ with aba_graficos:
             yaxis=dict(title=""),
         )
         st.plotly_chart(fig_setor, use_container_width=True)
+st.divider()
+    st.subheader("🎯 Radar de Concentração (Setor e Classe)")
 
+    if "df_exibir" in locals() and not df_exibir.empty:
+        total_sel = float(df_exibir["Valor Atual (R$)"].sum())
+        if total_sel > 0:
+            col_rad1, col_rad2 = st.columns(2)
+
+            with col_rad1:
+                df_setor = (
+                    df_exibir.groupby("Setor", as_index=False)["Valor Atual (R$)"]
+                    .sum()
+                    .sort_values("Valor Atual (R$)", ascending=False)
+                )
+                df_setor["Peso (%)"] = (df_setor["Valor Atual (R$)"] / total_sel) * 100.0
+                alertas_setor = df_setor[df_setor["Peso (%)"] > 25.0]
+                if not alertas_setor.empty:
+                    msgs = [f"**{r['Setor']}** ({r['Peso (%)']:.1f}%)" for _, r in alertas_setor.iterrows()]
+                    st.warning("⚠️ Concentração > 25% por Setor: " + ", ".join(msgs))
+                else:
+                    st.success("✅ Boa diversificação setorial (nenhum setor acima de 25%).")
+
+            with col_rad2:
+                df_cls = (
+                    df_exibir.groupby("Classe", as_index=False)["Valor Atual (R$)"]
+                    .sum()
+                    .sort_values("Valor Atual (R$)", ascending=False)
+                )
+                df_cls["Peso (%)"] = (df_cls["Valor Atual (R$)"] / total_sel) * 100.0
+                alertas_cls = df_cls[df_cls["Peso (%)"] > 50.0]
+                if not alertas_cls.empty:
+                    msgs_c = [f"**{r['Classe']}** ({r['Peso (%)']:.1f}%)" for _, r in alertas_cls.iterrows()]
+                    st.info("ℹ️ Concentração > 50% em uma Classe: " + ", ".join(msgs_c))
+                else:
+                    st.success("✅ Equilíbrio saudável entre classes de ativos.")
+
+    st.divider()
+    st.subheader("💸 Simulador de Renda Passiva (Projeção de Dividendos)")
+    st.caption("Simule o crescimento do patrimônio e da renda mensal em dividendos reinvestindo os proventos:")
+
+    pat_inicial_sim = float(df_exibir["Valor Atual (R$)"].sum()) if ("df_exibir" in locals() and not df_exibir.empty) else 10000.0
+    cs1, cs2, cs3 = st.columns(3)
+    aporte_mensal = cs1.number_input("Aporte Mensal (R$)", min_value=0.0, value=1000.0, step=100.0)
+    dy_anual_sim = cs2.slider("DY Médio Anual Estimado (%)", min_value=2.0, max_value=15.0, value=8.5, step=0.5)
+    anos_sim = cs3.slider("Horizonte (Anos)", min_value=1, max_value=30, value=10)
+
+    taxa_mensal = (1.0 + dy_anual_sim / 100.0) ** (1.0 / 12.0) - 1.0
+    saldo = pat_inicial_sim
+    projecao = []
+    for ano in range(1, anos_sim + 1):
+        for _ in range(12):
+            saldo = saldo * (1.0 + taxa_mensal) + aporte_mensal
+        renda_mensal_est = (saldo * (dy_anual_sim / 100.0)) / 12.0
+        projecao.append({
+            "Ano": f"Ano {ano}",
+            "Patrimônio Projetado (R$)": round(saldo, 2),
+            "Renda Passiva Mensal (R$)": round(renda_mensal_est, 2),
+        })
+
+    df_proj = pd.DataFrame(projecao)
+    mp1, mp2 = st.columns(2)
+    mp1.metric(f"Patrimônio em {anos_sim} anos", f"R$ {df_proj.iloc[-1]['Patrimônio Projetado (R$)']:,.2f}".replace(",", "X").replace(".", ",").replace("X", "."))
+    mp2.metric(f"Renda Passiva Mensal no Ano {anos_sim}", f"R$ {df_proj.iloc[-1]['Renda Passiva Mensal (R$)']:,.2f}".replace(",", "X").replace(".", ",").replace("X", "."))
+
+    st.bar_chart(df_proj.set_index("Ano")[["Renda Passiva Mensal (R$)"]])
 with aba_mapa:
     st.subheader("🗺️ Mapa de Calor das Ações — B3 / Ibovespa (Tempo Real)")
     st.caption("Passe o mouse sobre os blocos para ver a variação diária de cada empresa e setor da bolsa brasileira.")
