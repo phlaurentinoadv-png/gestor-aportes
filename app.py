@@ -623,6 +623,30 @@ def obter_agenda_proventos(lista_ativos: tuple) -> list:
             continue
 
     return resultados
+@st.cache_data(ttl=86400)
+def obter_ipca_periodo(dias: int = 365) -> float:
+    """Busca o IPCA acumulado no período (em %) direto da API do Banco Central (série 433)."""
+    try:
+        from datetime import datetime, timedelta
+        import json
+
+        dt_fim = datetime.now()
+        dt_ini = dt_fim - timedelta(days=max(dias, 35))
+        url = (
+            "https://api.bcb.gov.br/dados/serie/bcdata.sgs.433/dados"
+            f"?formato=json&dataInicial={dt_ini.strftime('%d/%m/%Y')}&dataFinal={dt_fim.strftime('%d/%m/%Y')}"
+        )
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            dados = json.loads(resp.read().decode("utf-8"))
+
+        fator = 1.0
+        for item in dados:
+            fator *= 1.0 + (float(item["valor"]) / 100.0)
+        return (fator - 1.0) * 100.0
+    except Exception:
+        return 4.5  # Fallback conservador anual caso a API do BCB oscile
+
 @st.cache_data(ttl=600)
 def obter_indicadores_mercado():
     dados = {
@@ -1922,6 +1946,50 @@ with aba_evolucao:
             )
             st.plotly_chart(fig_evol, use_container_width=True)
             st.caption("ℹ️ *A curva 'Minha Carteira' reflete o desempenho histórico ponderado dos ativos listados atualmente na sua carteira (ações, FIIs, stocks, REITs e ETFs), comparado à pontuação oficial do Ibovespa e ao CDI diário acumulado do Banco Central.*")
+    if "df_comp" in locals() and df_comp is not None and not df_comp.empty:
+        st.divider()
+        st.subheader("🛡️ Módulo de Risco & Rentabilidade Real (Estilo TradeMap)")
+
+        # Identifica automaticamente a coluna da carteira no gráfico de evolução
+        col_carteira = next(
+            (c for c in df_comp.columns if "CARTEIRA" in str(c).upper()),
+            df_comp.columns[0],
+        )
+        serie_cart = pd.to_numeric(df_comp[col_carteira], errors="coerce").dropna()
+
+        if len(serie_cart) > 5:
+            # Converte evolução acumulada (%) em retornos diários
+            fator_diario = 1.0 + (serie_cart / 100.0)
+            retornos_diarios = fator_diario.pct_change().dropna()
+
+            vol_anual = float(retornos_diarios.std() * (252 ** 0.5) * 100.0)
+            ret_total_pct = float(serie_cart.iloc[-1])
+
+            # Dias corridos do período analisado para buscar o IPCA equivalente
+            dias_periodo = max((serie_cart.index[-1] - serie_cart.index[0]).days, 30)
+            ipca_periodo = obter_ipca_periodo(dias_periodo)
+
+            # Rentabilidade Real (Fórmula de Fisher)
+            rent_real_pct = (((1.0 + ret_total_pct / 100.0) / (1.0 + ipca_periodo / 100.0)) - 1.0) * 100.0
+
+            # Índice de Sharpe simplificado (usando taxa livre de risco anual ~13.75% ou CDI do período)
+            ret_anualizado = ((1.0 + ret_total_pct / 100.0) ** (365.0 / dias_periodo) - 1.0) * 100.0
+            taxa_livre_risco = 13.75
+            sharpe = (ret_anualizado - taxa_livre_risco) / vol_anual if vol_anual > 0 else 0.0
+
+            c_r1, c_r2, c_r3, c_r4 = st.columns(4)
+            c_r1.metric("Volatilidade Anual", f"{vol_anual:.2f}%", help="Mede a oscilação da carteira no período.")
+            c_r2.metric(
+                "Índice de Sharpe",
+                f"{sharpe:.2f}",
+                "Bom (> 1.0)" if sharpe >= 1.0 else ("Neutro" if sharpe >= 0 else "Abaixo do CDI"),
+            )
+            c_r3.metric("IPCA no Período", f"{ipca_periodo:.2f}%")
+            c_r4.metric(
+                "Ganho Real (acima IPCA)",
+                f"{rent_real_pct:.2f}%",
+                "Acima da inflação" if rent_real_pct > 0 else "Abaixo da inflação",
+            )
 with aba_graficos:
     resumo_valores = (
         df_equilibrio.groupby("Classe")[["Valor Atual (R$)", "Déficit (R$)", "Peso Atual (%)", "Peso Ideal (%)"]]
