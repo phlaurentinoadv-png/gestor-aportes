@@ -1379,7 +1379,7 @@ with st.sidebar:
     if dolar_usar > 0 and valor_aporte > 0:
         aporte_usd = valor_aporte / dolar_usar
         st.caption(f"💵 Equivalente em câmbio hoje: **{fmt_usd(aporte_usd)}**")
-st.divider()
+    st.divider()
     st.markdown("### 🔔 Central Pré-Aporte")
     if "mostrar_alerta_geral" not in st.session_state:
         st.session_state["mostrar_alerta_geral"] = False
