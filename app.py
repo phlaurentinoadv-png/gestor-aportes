@@ -218,6 +218,7 @@ SETORES_CONHECIDOS = {
     "KNRI11": "FII Híbrido", "MXRF11": "FII Papel", "KNCR11": "FII Papel",
     "HGRU11": "FII Renda Urbana", "VISC11": "FII Shoppings", "XPML11": "FII Shoppings",
     "RBRY11": "FII Papel", "VILG11": "FII Logística",
+    "ABCP11": "FII Shoppings", "PMLL11": "FII Shoppings", "GGRC11": "FII Logística", "BTHF11": "FII Multiestratégia",
     "IVVB11": "ETF S&P 500", "VOO": "ETF S&P 500", "QQQ": "ETF Tecnologia (Nasdaq)",
 }
 
