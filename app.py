@@ -188,7 +188,7 @@ WORKSHEET_PATRIMONIO = "PATRIMONIO"
 WORKSHEET_ALERTAS = "Alerta de Preços"
 
 CLASSES_VALIDAS = [
-    "AÇÕES", "ACOES", "FUNDOS", "STOCKS", "REITS",
+    "AÇÕES", "ACOES", "FUNDOS", "FIIS", "FII", "STOCKS", "REITS",
     "ETF EUA", "RENDA FIXA", "OUTROS", "CX BRASIL", "CX EXTERIOR"
 ]
 
@@ -1070,7 +1070,12 @@ def carregar_dados_planilha(spreadsheet_id: str):
 
         for c in CLASSES_VALIDAS:
             if c in texto_inicio:
-                classe_atual = "AÇÕES" if c == "ACOES" else c
+                if c == "ACOES":
+                    classe_atual = "AÇÕES"
+                elif c in ("FIIS", "FII"):
+                    classe_atual = "FUNDOS"
+                else:
+                    classe_atual = c
                 break
 
         if not classe_atual or col_ativo == -1 or len(row) <= col_ativo:
