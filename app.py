@@ -1037,6 +1037,10 @@ def carregar_dados_planilha(spreadsheet_id: str):
                 val = parse_numero(cell.split("=")[-1]) if "=" in cell else (parse_numero(r_top[idx + 1]) if idx + 1 < len(r_top) else 0.0)
                 if val > 0:
                     meta_info["custo_total"] = val
+            if "INVESTIMENTOS + CAIXA" in cell.upper() or "CAIXA + SALDO" in cell.upper():
+                val_tot = parse_numero(cell.split("=")[-1]) if "=" in cell else (parse_numero(r_top[idx + 1]) if idx + 1 < len(r_top) else 0.0)
+                if val_tot > 0:
+                    meta_info["patrimonio_com_caixa"] = val_tot                    
 
     idx_header = next(
         (i for i, row in enumerate(linhas) if any("ATIVO" in c.upper() for c in row) and any("PESO IDEAL" in c.upper() for c in row)),
@@ -1563,6 +1567,14 @@ if classe_botao == "TODAS AS CLASSES" and meta_info["custo_total"] > 0:
 else:
     sub_pat_exibir = f"{len(df_visao_classe)} ativos"
 
+pat_com_caixa = float(meta_info.get("patrimonio_com_caixa", 0.0))
+if classe_botao == "TODAS AS CLASSES" and pat_com_caixa > 0:
+    base_invest = float(df_exibir["Valor Atual (R$)"].sum()) if "df_exibir" in locals() else 0.0
+    valor_caixa = max(0.0, pat_com_caixa - base_invest) if base_invest > 0 else 0.0
+    if not oculto:
+        valor_pat_exibir = fmt_brl(pat_com_caixa)
+        if valor_caixa > 0:
+            sub_pat_exibir = f"{sub_pat_exibir} • Caixa: {fmt_brl(valor_caixa)}"
 m1.metric(f"Patrimônio ({classe_botao})", valor_pat_exibir, sub_pat_exibir)
 
 valor_def_exibir = "R$ ••••••" if oculto else fmt_brl(deficit_classe)
