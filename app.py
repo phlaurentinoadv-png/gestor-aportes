@@ -2194,16 +2194,18 @@ with aba_evolucao:
             c_r1, c_r2, c_r3, c_r4 = st.columns(4)
             c_r1.metric("Volatilidade Anual", f"{vol_anual:.2f}%", help="Mede a oscilação da carteira no período.")
             c_r2.metric(
-                "Índice de Sharpe",
-                f"{sharpe:.2f}",
-                "Bom (> 1.0)" if sharpe >= 1.0 else ("Neutro" if sharpe >= 0 else "Abaixo do CDI"),
-            )
-            c_r3.metric("IPCA no Período", f"{ipca_periodo:.2f}%")
-            c_r4.metric(
-                "Ganho Real (acima IPCA)",
-                f"{rent_real_pct:.2f}%",
-                "Acima da inflação" if rent_real_pct > 0 else "Abaixo da inflação",
-            )
+            "Índice de Sharpe",
+            f"{sharpe:.2f}",
+            "Bom (> 1.0)" if sharpe >= 1.0 else ("Neutro" if sharpe >= 0 else "Abaixo do CDI"),
+            delta_color="normal" if sharpe >= 0 else "off",
+        )
+        c_r3.metric("IPCA no Período", f"{ipca_periodo:.2f}%")
+        c_r4.metric(
+            "Ganho Real (acima IPCA)",
+            f"{rent_real_pct:.2f}%",
+            "Acima da inflação" if rent_real_pct > 0 else "Abaixo da inflação",
+            delta_color="normal" if rent_real_pct > 0 else "off",
+        )
             # --- DIAGNÓSTICO AUTOMÁTICO DE RISCO & RENTABILIDADE ---
         if vol_anual < 10:
             txt_vol = f"**Oscilação baixa ({vol_anual:.2f}%):** sua carteira está se comportando de forma defensiva, com pouca variação diária."
