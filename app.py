@@ -1636,53 +1636,100 @@ with aba_sugestao:
 
                     motivos_fund = []
                     motivos_preco = []
+                    explicacoes = []
 
                     if tipo == "Ação":
                         if pl is not None and pl <= 0:
                             motivos_fund.append(f"Prejuízo (P/L {pl:.1f})")
+                            explicacoes.append(
+                                f"**Prejuízo (P/L {pl:.1f}):** A empresa teve prejuízo líquido nos últimos 12 meses. Verifique se foi um evento pontual (não recorrente) ou queda operacional."
+                            )
                         elif pl is not None and pl > 20:
                             motivos_fund.append(f"P/L esticado ({pl:.1f})")
+                            explicacoes.append(
+                                f"**P/L esticado ({pl:.1f}x):** O mercado está pagando mais de 20 anos de lucro atual. Exige crescimento forte para justificar o preço."
+                            )
+
                         if roe is not None and roe < 10.0:
                             motivos_fund.append(f"ROE baixo ({roe:.1f}%)")
+                            explicacoes.append(
+                                f"**ROE baixo ({roe:.1f}%):** Retorno sobre o patrimônio abaixo de 10% indica rentabilidade pressionada frente à renda fixa."
+                            )
+
                         if mrg is not None and 0 < mrg < 5.0:
                             motivos_fund.append(f"Margem comprimida ({mrg:.1f}%)")
+                            explicacoes.append(
+                                f"**Margem comprimida ({mrg:.1f}%):** Sobra pouco lucro líquido de cada real vendido; a empresa tem menos folga contra custos ou juros altos."
+                            )
+
                         if dy is not None and dy < 6.0:
                             motivos_fund.append(f"DY < 6% ({dy:.1f}%)")
+                            explicacoes.append(
+                                f"**DY abaixo de 6% ({dy:.1f}%):** Pelo método Bazin, o dividendo dos últimos 12 meses está abaixo do mínimo ideal (6%) para uma carteira focada em renda."
+                            )
 
                         acima_bazin = cot is not None and bazin is not None and bazin > 0 and cot > bazin
                         acima_graham = cot is not None and graham is not None and graham > 0 and cot > graham
                         if acima_bazin and acima_graham:
                             motivos_preco.append(f"Acima de Bazin (R$ {bazin:.2f}) e Graham (R$ {graham:.2f})")
+                            explicacoes.append(
+                                f"**Sem margem de segurança (Bazin e Graham):** A cotação atual (R$ {cot:.2f}) supera tanto o Preço-Teto de Bazin (R$ {bazin:.2f}) quanto o Valor Intrínseco de Graham (R$ {graham:.2f})."
+                            )
                         elif acima_bazin:
                             motivos_preco.append(f"Acima do Teto Bazin (R$ {bazin:.2f})")
+                            explicacoes.append(
+                                f"**Acima do Teto Bazin:** Cotação atual (R$ {cot:.2f}) acima de R$ {bazin:.2f}. Comprar acima do teto reduz o retorno em dividendos esperado."
+                            )
                         elif acima_graham:
                             motivos_preco.append(f"Acima do Justo Graham (R$ {graham:.2f})")
-                    else:
+                            explicacoes.append(
+                                f"**Acima do Justo Graham:** Cotação atual (R$ {cot:.2f}) acima do valor intrínseco estimado (R$ {graham:.2f}), reduzindo a margem de segurança."
+                            )
+
+                    else:  # FII
                         if vac is not None and vac > 10.0:
                             motivos_fund.append(f"Vacância alta ({vac:.1f}%)")
+                            explicacoes.append(
+                                f"**Vacância alta ({vac:.1f}%):** Mais de 10% dos imóveis estão vazios, o que pode pressionar os dividendos futuros."
+                            )
                         if dy is not None and dy < 8.0:
                             motivos_fund.append(f"DY baixo ({dy:.1f}%)")
+                            explicacoes.append(
+                                f"**DY baixo ({dy:.1f}%):** Rendimento anual abaixo de 8% para um FII; avalie se compensa frente a outros fundos ou títulos isentos."
+                            )
                         if pvp is not None and pvp < 0.75:
                             motivos_fund.append(f"Desconto extremo P/VP ({pvp:.2f}) — checar risco")
+                            explicacoes.append(
+                                f"**Desconto extremo (P/VP {pvp:.2f}):** Cota negociada com mais de 25% de desconto sobre o valor patrimonial. Pode ser oportunidade, mas exige checar inadimplência, vacância ou risco de crédito."
+                            )
                         elif pvp is not None and pvp > 1.05:
                             motivos_preco.append(f"P/VP caro ({pvp:.2f})")
+                            explicacoes.append(
+                                f"**Ágio no P/VP ({pvp:.2f}):** Você pagaria mais de 5% acima do valor patrimonial dos imóveis/CRIs do fundo."
+                            )
 
                     todos_motivos = motivos_fund + motivos_preco
                     if motivos_fund:
-                        alertas_criticos.append((tk, tipo, "🔴", todos_motivos))
+                        alertas_criticos.append((tk, tipo, "🔴", todos_motivos, explicacoes))
                     elif motivos_preco:
-                        alertas_criticos.append((tk, tipo, "🟡", todos_motivos))
+                        alertas_criticos.append((tk, tipo, "🟡", todos_motivos, explicacoes))
                     else:
                         oportunidades.append(f"**{tk}** ({tipo})")
 
                 if alertas_criticos:
                     alertas_criticos.sort(key=lambda x: 0 if x[2] == "🔴" else 1)
-                    st.warning(f"**{len(alertas_criticos)} ativo(s)** com ponto de atenção antes do aporte:")
+                    st.warning(
+                        f"**{len(alertas_criticos)} ativo(s)** com ponto de atenção antes do aporte "
+                        f"(🔴 Fundamentos pressionados | 🟡 Apenas preço acima do teto):"
+                    )
                     cols_alerta = st.columns(2)
-                    for idx_a, (tk, tipo, icone, motivos) in enumerate(alertas_criticos):
+                    for idx_a, (tk, tipo, icone, motivos, explicacoes) in enumerate(alertas_criticos):
                         with cols_alerta[idx_a % 2]:
                             st.markdown(f"{icone} **{tk}** *({tipo})*")
                             st.caption(" • ".join(motivos))
+                            with st.expander("💡 Entender o alerta", expanded=False):
+                                for exp in explicacoes:
+                                    st.markdown(f"- {exp}")
                 else:
                     st.success("✅ Nenhum ativo da carteira B3 com alerta de fundamentos no momento!")
 
