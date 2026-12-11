@@ -2204,6 +2204,40 @@ with aba_evolucao:
                 f"{rent_real_pct:.2f}%",
                 "Acima da inflação" if rent_real_pct > 0 else "Abaixo da inflação",
             )
+            # --- DIAGNÓSTICO AUTOMÁTICO DE RISCO & RENTABILIDADE ---
+        if vol_anual < 10:
+            txt_vol = f"**Oscilação baixa ({vol_anual:.2f}%):** sua carteira está se comportando de forma defensiva, com pouca variação diária."
+        elif vol_anual <= 18:
+            txt_vol = f"**Oscilação moderada ({vol_anual:.2f}%):** nível saudável para uma carteira mista de Ações e FIIs (abaixo da volatilidade típica do Ibovespa)."
+        else:
+            txt_vol = f"**Oscilação alta ({vol_anual:.2f}%):** a carteira está sofrendo variações mais fortes no período, exigindo estômago para quedas pontuais."
+
+        if sharpe >= 1.0:
+            txt_sharpe = f"**Eficiência excelente (Sharpe {sharpe:.2f}):** você está sendo muito bem remunerado pelo risco que correu acima do CDI."
+        elif sharpe > 0:
+            txt_sharpe = f"**Eficiência positiva (Sharpe {sharpe:.2f}):** a carteira superou o CDI, compensando o risco assumido."
+        else:
+            txt_sharpe = f"**Abaixo do CDI no período (Sharpe {sharpe:.2f}):** no recorte atual, a renda fixa livre de risco (CDI) rendeu mais que a carteira. Isso é comum em fases de queda da bolsa ou abertura de juros — observe se o período analisado é curto."
+
+        if rent_real_pct > 0:
+            txt_real = f"**Ganho real positivo (+{rent_real_pct:.2f}% acima do IPCA de {ipca_periodo:.2f}%):** seu patrimônio cresceu acima da inflação, aumentando seu poder de compra."
+        else:
+            txt_real = f"**Perda real momentânea ({rent_real_pct:.2f}% frente ao IPCA de {ipca_periodo:.2f}%):** a variação da cota ficou abaixo da inflação neste recorte. Lembre-se de avaliar junto com os **proventos reinvestidos** e o horizonte de longo prazo."
+
+        if rent_real_pct > 0 and sharpe > 0:
+            st.success(f"🧭 **Leitura da Carteira:** {txt_vol}\n\n• {txt_sharpe}\n\n• {txt_real}")
+        elif rent_real_pct <= 0 and sharpe <= 0:
+            st.warning(f"🧭 **Leitura da Carteira:** {txt_vol}\n\n• {txt_sharpe}\n\n• {txt_real}")
+        else:
+            st.info(f"🧭 **Leitura da Carteira:** {txt_vol}\n\n• {txt_sharpe}\n\n• {txt_real}")
+
+        with st.expander("📘 O que significa cada indicador?", expanded=False):
+            st.markdown(
+                "- **Volatilidade Anual:** mede o quanto o valor da sua carteira sobe e desce. Quanto menor, mais estável.\n"
+                "- **Índice de Sharpe:** mostra se o risco valeu a pena frente ao CDI. Acima de `0` bateu o CDI; acima de `1,0` é considerado excelente.\n"
+                "- **IPCA no Período:** inflação oficial acumulada no intervalo analisado.\n"
+                "- **Ganho Real (acima do IPCA):** o quanto seu dinheiro realmente cresceu em poder de compra depois de descontar a inflação."
+            )
 with aba_graficos:
     resumo_valores = (
         df_equilibrio.groupby("Classe")[["Valor Atual (R$)", "Déficit (R$)", "Peso Atual (%)", "Peso Ideal (%)"]]
