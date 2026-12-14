@@ -94,6 +94,7 @@ with st.sidebar:
     modo_admin = st.toggle("🔧 Painel Admin") if eh_admin else False
     if st.button("🚪 Sair", use_container_width=True):
         st.session_state["usuario_logado"] = None
+        st.session_state["spreadsheet_id"] = ""
         st.rerun()
     st.divider()
 
