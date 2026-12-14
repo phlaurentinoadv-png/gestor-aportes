@@ -2319,7 +2319,7 @@ with aba_evolucao:
             st.caption("ℹ️ *A curva 'Minha Carteira' reflete o desempenho histórico ponderado dos ativos listados atualmente na sua carteira (ações, FIIs, stocks, REITs e ETFs), comparado à pontuação oficial do Ibovespa e ao CDI diário acumulado do Banco Central.*")
     if "df_comp" in locals() and df_comp is not None and not df_comp.empty:
         st.divider()
-        st.subheader("🛡️ Módulo de Risco & Rentabilidade Real (Estilo TradeMap)")
+        st.subheader("🛡️ Módulo de Risco & Rentabilidade Real")
 
         # Identifica automaticamente a coluna da carteira no gráfico de evolução
         col_carteira = next(
