@@ -92,6 +92,31 @@ eh_admin = st.session_state["usuario_logado"].get("email", "").lower() == ADMIN_
 with st.sidebar:
     st.caption(f"👤 Logado como: **{st.session_state['usuario_logado']['nome']}**")
     modo_admin = st.toggle("🔧 Painel Admin") if eh_admin else False
+
+    with st.expander("🔑 Alterar minha senha"):
+        with st.form("form_trocar_senha"):
+            senha_atual = st.text_input("Senha atual", type="password")
+            nova_senha = st.text_input("Nova senha", type="password")
+            confirma_senha = st.text_input("Confirmar nova senha", type="password")
+            salvar_senha = st.form_submit_button("Salvar nova senha", use_container_width=True)
+
+            if salvar_senha:
+                if not senha_atual or not nova_senha or not confirma_senha:
+                    st.warning("Preencha todos os campos.")
+                elif gerar_hash(senha_atual.strip()) != st.session_state["usuario_logado"]["senha_hash"]:
+                    st.error("Senha atual incorreta.")
+                elif nova_senha.strip() != confirma_senha.strip():
+                    st.error("A nova senha e a confirmação não conferem.")
+                elif len(nova_senha.strip()) < 6:
+                    st.warning("A nova senha deve ter pelo menos 6 caracteres.")
+                else:
+                    novo_hash = gerar_hash(nova_senha.strip())
+                    conectar_supabase().table("usuarios").update(
+                        {"senha_hash": novo_hash}
+                    ).eq("id", st.session_state["usuario_logado"]["id"]).execute()
+                    st.session_state["usuario_logado"]["senha_hash"] = novo_hash
+                    st.success("Senha alterada com sucesso!")
+
     if st.button("🚪 Sair", use_container_width=True):
         st.session_state["usuario_logado"] = None
         st.session_state["spreadsheet_id"] = ""
