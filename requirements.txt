@@ -7,3 +7,4 @@ openpyxl
 yfinance
 feedparser
 lxml
+supabase
