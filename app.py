@@ -75,6 +75,12 @@ if not st.session_state["usuario_logado"]:
                     ok, resultado = verificar_login(email_in, senha_in)
                     if ok:
                         st.session_state["usuario_logado"] = resultado
+                        link_salvo = (resultado.get("link_planilha") or "").strip()
+                        if link_salvo:
+                            m_id = re.search(r"/d/([a-zA-Z0-9-_]+)", link_salvo)
+                            st.session_state["spreadsheet_id"] = m_id.group(1) if m_id else link_salvo
+                        else:
+                            st.session_state["spreadsheet_id"] = ""
                         st.rerun()
                     else:
                         st.error(resultado)
