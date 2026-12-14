@@ -2654,4 +2654,17 @@ with aba_mercado:
             for r in recomendacoes_abertas[:6]:
                 st.markdown(f"**[{r['titulo']}]({r['link']})**\n\n*{r['fonte']} • {r['data']}*")
                 st.divider()
-        
+# ================= AVISO LEGAL (COMPLIANCE CVM) =================
+st.divider()
+st.markdown(
+    """
+    <div style="text-align: center; color: #888888; font-size: 0.80rem; padding: 10px 0;">
+        <strong>Aviso Legal:</strong> O <strong>Gestor de Aportes</strong> é uma ferramenta exclusivamente educacional
+        e de organização pessoal de dados. As informações, cálculos, indicadores e sugestões de balanceamento exibidos
+        não constituem recomendação de compra, venda ou manutenção de ativos financeiros, tampouco consultoria ou análise
+        de valores mobiliários nos termos da regulamentação da CVM. Decisões de investimento são de inteira responsabilidade do usuário.
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
+# ================================================================
