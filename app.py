@@ -11,6 +11,9 @@ import streamlit as st
 import streamlit.components.v1 as components
 import yfinance as yf
 from google.oauth2.service_account import Credentials
+import hashlib
+from datetime import datetime, timezone
+from supabase import create_client
 
 # --- Configuração da Página ---
 st.set_page_config(
@@ -19,6 +22,72 @@ st.set_page_config(
     layout="wide",
     initial_sidebar_state="expanded",
 )
+# ================= SISTEMA DE LOGIN (SUPABASE) =================
+@st.cache_resource
+def conectar_supabase():
+    return create_client(st.secrets["SUPABASE_URL"], st.secrets["SUPABASE_KEY"])
+
+def gerar_hash(senha: str) -> str:
+    return hashlib.sha256(senha.encode("utf-8")).hexdigest()
+
+def verificar_login(email: str, senha: str):
+    sb = conectar_supabase()
+    resp = (
+        sb.table("usuarios")
+        .select("*")
+        .eq("email", email.strip().lower())
+        .limit(1)
+        .execute()
+    )
+    if not resp.data:
+        return False, "E-mail não encontrado."
+
+    usuario = resp.data[0]
+    if usuario.get("status") != "ativo":
+        return False, "Acesso bloqueado ou assinatura expirada. Entre em contato com o suporte."
+
+    if usuario.get("senha_hash") != gerar_hash(senha):
+        return False, "Senha incorreta."
+
+    sb.table("usuarios").update(
+        {"ultimo_acesso": datetime.now(timezone.utc).isoformat()}
+    ).eq("id", usuario["id"]).execute()
+
+    return True, usuario
+
+if "usuario_logado" not in st.session_state:
+    st.session_state["usuario_logado"] = None
+
+if not st.session_state["usuario_logado"]:
+    col_e, col_centro, col_d = st.columns([1, 2, 1])
+    with col_centro:
+        st.markdown("## 🔐 Acesso ao Gestor de Aportes")
+        st.caption("Digite seu e-mail e senha cadastrados para acessar sua carteira.")
+        with st.form("form_login"):
+            email_in = st.text_input("E-mail")
+            senha_in = st.text_input("Senha", type="password")
+            entrar = st.form_submit_button("Entrar", type="primary", use_container_width=True)
+
+            if entrar:
+                if not email_in or not senha_in:
+                    st.warning("Preencha e-mail e senha.")
+                else:
+                    ok, resultado = verificar_login(email_in, senha_in)
+                    if ok:
+                        st.session_state["usuario_logado"] = resultado
+                        st.rerun()
+                    else:
+                        st.error(resultado)
+    st.stop()
+
+with st.sidebar:
+    st.caption(f"👤 Logado como: **{st.session_state['usuario_logado']['nome']}**")
+    if st.button("🚪 Sair", use_container_width=True):
+        st.session_state["usuario_logado"] = None
+        st.rerun()
+    st.divider()
+# ===============================================================
+
 st.markdown(
     """
     <style>
