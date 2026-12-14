@@ -80,12 +80,93 @@ if not st.session_state["usuario_logado"]:
                         st.error(resultado)
     st.stop()
 
+ADMIN_EMAIL = "phlaurentinoadv@gmail.com"
+eh_admin = st.session_state["usuario_logado"].get("email", "").lower() == ADMIN_EMAIL
+
 with st.sidebar:
     st.caption(f"👤 Logado como: **{st.session_state['usuario_logado']['nome']}**")
+    modo_admin = st.toggle("🔧 Painel Admin") if eh_admin else False
     if st.button("🚪 Sair", use_container_width=True):
         st.session_state["usuario_logado"] = None
         st.rerun()
     st.divider()
+
+if eh_admin and modo_admin:
+    st.title("🔧 Painel Administrativo")
+    sb = conectar_supabase()
+
+    aba_lista, aba_novo = st.tabs(["👥 Usuários Cadastrados", "➕ Novo Usuário"])
+
+    with aba_lista:
+        dados_usuarios = (
+            sb.table("usuarios")
+            .select("id, nome, email, status, link_planilha, ultimo_acesso")
+            .order("id")
+            .execute()
+            .data
+        )
+        if dados_usuarios:
+            df_users = pd.DataFrame(dados_usuarios)
+            st.dataframe(df_users, use_container_width=True, hide_index=True)
+
+            st.subheader("Gerenciar Usuário")
+            opcoes = {f"{u['nome']} ({u['email']})": u for u in dados_usuarios}
+            escolha = st.selectbox("Selecione o usuário", list(opcoes.keys()))
+            u_sel = opcoes[escolha]
+
+            with st.form("form_editar_usuario"):
+                novo_status = st.selectbox(
+                    "Status",
+                    ["ativo", "bloqueado"],
+                    index=0 if u_sel["status"] == "ativo" else 1,
+                )
+                novo_link = st.text_input(
+                    "Link da Planilha (opcional)",
+                    value=u_sel.get("link_planilha") or "",
+                )
+                nova_senha = st.text_input(
+                    "Redefinir Senha (deixe em branco para manter a atual)",
+                    type="password",
+                )
+                salvar = st.form_submit_button("💾 Salvar Alterações", type="primary")
+
+                if salvar:
+                    payload = {
+                        "status": novo_status,
+                        "link_planilha": novo_link.strip() or None,
+                    }
+                    if nova_senha.strip():
+                        payload["senha_hash"] = gerar_hash(nova_senha.strip())
+                    sb.table("usuarios").update(payload).eq("id", u_sel["id"]).execute()
+                    st.success("Usuário atualizado com sucesso!")
+                    st.rerun()
+
+    with aba_novo:
+        with st.form("form_novo_usuario"):
+            nome_novo = st.text_input("Nome")
+            email_novo = st.text_input("E-mail")
+            senha_nova = st.text_input("Senha inicial", type="password")
+            link_novo = st.text_input("Link da Planilha (opcional)")
+            cadastrar = st.form_submit_button("✅ Cadastrar Usuário", type="primary")
+
+            if cadastrar:
+                if not nome_novo or not email_novo or not senha_nova:
+                    st.warning("Preencha nome, e-mail e senha.")
+                else:
+                    try:
+                        sb.table("usuarios").insert({
+                            "nome": nome_novo.strip(),
+                            "email": email_novo.strip().lower(),
+                            "senha_hash": gerar_hash(senha_nova.strip()),
+                            "status": "ativo",
+                            "link_planilha": link_novo.strip() or None,
+                        }).execute()
+                        st.success(f"Usuário {nome_novo} cadastrado com sucesso!")
+                        st.rerun()
+                    except Exception as e:
+                        st.error(f"Erro ao cadastrar (verifique se o e-mail já existe): {e}")
+
+    st.stop()
 # ===============================================================
 
 st.markdown(
