@@ -60,7 +60,7 @@ def verificar_login(email: str, senha: str):
 
 if "usuario_logado" not in st.session_state:
     st.session_state["usuario_logado"] = None
-
+cookie_manager = stx.CookieManager(key="gestor_cookies")
 # ================= AUTO-LOGIN VIA COOKIE =================
 if not st.session_state["usuario_logado"]:
     cookie_auth = cookie_manager.get("gestor_aportes_auth")
