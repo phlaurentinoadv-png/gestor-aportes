@@ -2679,6 +2679,50 @@ with aba_mercado:
             for r in recomendacoes_abertas[:6]:
                 st.markdown(f"**[{r['titulo']}]({r['link']})**\n\n*{r['fonte']} • {r['data']}*")
                 st.divider()
+# ================= GUIA EDUCACIONAL: BAZIN & GRAHAM =================
+st.divider()
+with st.expander("📘 Entenda os Alertas de Pré-Compra: Métodos Bazin e Graham"):
+    col_bazin, col_graham = st.columns(2)
+
+    with col_bazin:
+        st.markdown("### 💰 Método Décio Bazin (Preço Teto)")
+        st.markdown(
+            """
+            Focado em **renda passiva e dividendos**. A proposta de Décio Bazin é comprar ações
+            que paguem, no mínimo, **6% de Dividend Yield ao ano** sobre o valor investido.
+
+            * **Fórmula do Preço Teto:**
+              `Preço Teto = Dividendo Médio Anual ÷ 0,06`
+            * **Como ler no alerta:** quando a cotação atual está **abaixo do Preço Teto**,
+              significa que, mantendo o histórico de proventos, o ativo oferece um retorno
+              em dividendos superior a 6% ao ano.
+            """
+        )
+
+    with col_graham:
+        st.markdown("### 📊 Método Benjamin Graham (Valor Intrínseco)")
+        st.markdown(
+            """
+            Focado em **Value Investing (comprar barato com margem de segurança)**. Benjamin Graham
+            combina lucro e patrimônio para estimar o "preço justo" de uma empresa sólida.
+
+            * **Fórmula do Preço Justo:**
+              `Preço Justo = √(22,5 × LPA × VPA)`
+              *(onde **LPA** é o Lucro por Ação e **VPA** é o Valor Patrimonial por Ação)*
+            * **Como ler no alerta:** quando a cotação atual está **abaixo do Preço Justo**
+              (especialmente com uma margem de segurança), o ativo pode estar descontado
+              em relação aos seus fundamentos.
+            """
+        )
+
+    st.caption(
+        "💡 *Nota:* Ambos os métodos são filtros quantitativos para estudo inicial e não substituem "
+        "a análise qualitativa da empresa (endividamento, governança, setor e consistência dos lucros)."
+    )
+# ======================================================================
+
+
+
 # ================= AVISO LEGAL (COMPLIANCE CVM) =================
 st.divider()
 st.markdown(
