@@ -128,8 +128,9 @@ if not st.session_state["usuario_logado"]:
 
 ADMIN_EMAIL = "phlaurentinoadv@gmail.com"
 eh_admin = st.session_state["usuario_logado"].get("email", "").lower() == ADMIN_EMAIL
-sidebar_controles = st.sidebar.container()
+sidebar_aporte = st.sidebar.container()
 sidebar_alertas = st.sidebar.container()
+sidebar_controles = st.sidebar.container()
 st.markdown(
     """
     <style>
@@ -1536,7 +1537,7 @@ with sidebar_controles:
             st.rerun()
 
     st.divider()
-
+with sidebar_aporte:   
     valor_aporte = st.number_input(
         "💰 Quanto vai aportar hoje? (R$)",
         min_value=0.0,
