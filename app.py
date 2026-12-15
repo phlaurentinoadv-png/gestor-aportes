@@ -158,7 +158,10 @@ with st.sidebar:
                     st.success("Senha alterada com sucesso!")
 
     if st.button("🚪 Sair", use_container_width=True):
-        cookie_manager.delete("gestor_aportes_auth")
+        try:
+            cookie_manager.delete("gestor_aportes_auth")
+        except Exception:
+            pass
         st.session_state["usuario_logado"] = None
         st.session_state["spreadsheet_id"] = ""
         time.sleep(0.5)
