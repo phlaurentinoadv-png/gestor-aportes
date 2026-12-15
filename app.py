@@ -1635,7 +1635,7 @@ if not df_oportunidades.empty:
 dolar_usar = mercado_live["dolar_val"] if mercado_live["dolar_val"] > 0 else meta_info["dolar"]
 ibov_usar = mercado_live["ibov_val"] if mercado_live["ibov_val"] > 0 else meta_info["ibov"]
 
-with st.sidebar:
+with sidebar_alertas:
     if dolar_usar > 0 and valor_aporte > 0:
         aporte_usd = valor_aporte / dolar_usar
         st.caption(f"💵 Equivalente em câmbio hoje: **{fmt_usd(aporte_usd)}**")
