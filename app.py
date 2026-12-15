@@ -1477,10 +1477,10 @@ if not st.session_state.spreadsheet_id and not st.session_state.modo_b3_direto:
             if id_limpo:
                 st.session_state.spreadsheet_id = id_limpo
                 if st.session_state.get("usuario_logado"):
-            conectar_supabase().table("usuarios").update(
-                {"link_planilha": st.session_state.spreadsheet_id}
-            ).eq("id", st.session_state["usuario_logado"]["id"]).execute()
-            st.session_state["usuario_logado"]["link_planilha"] = st.session_state.spreadsheet_id
+                    conectar_supabase().table("usuarios").update(
+                        {"link_planilha": st.session_state.spreadsheet_id}
+                    ).eq("id", st.session_state["usuario_logado"]["id"]).execute()
+                    st.session_state["usuario_logado"]["link_planilha"] = st.session_state.spreadsheet_id
                 st.rerun()
 
     st.stop()
