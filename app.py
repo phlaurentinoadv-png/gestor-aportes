@@ -129,7 +129,24 @@ if not st.session_state["usuario_logado"]:
 ADMIN_EMAIL = "phlaurentinoadv@gmail.com"
 eh_admin = st.session_state["usuario_logado"].get("email", "").lower() == ADMIN_EMAIL
 sidebar_controles = st.sidebar.container()
-
+sidebar_alertas = st.sidebar.container()
+st.markdown(
+    """
+    <style>
+    [data-testid="stSidebar"] [data-testid="stExpander"] summary {
+        justify-content: center;
+    }
+    [data-testid="stSidebar"] [data-testid="stExpander"] summary p {
+        text-align: center;
+    }
+    [data-testid="stSidebar"] button p {
+        text-align: center;
+        width: 100%;
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
 with st.sidebar:
     st.divider()
     st.caption(f"👤 Logado como: **{st.session_state['usuario_logado']['nome']}**")
