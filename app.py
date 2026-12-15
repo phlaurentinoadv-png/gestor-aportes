@@ -128,8 +128,10 @@ if not st.session_state["usuario_logado"]:
 
 ADMIN_EMAIL = "phlaurentinoadv@gmail.com"
 eh_admin = st.session_state["usuario_logado"].get("email", "").lower() == ADMIN_EMAIL
+sidebar_controles = st.sidebar.container()
 
 with st.sidebar:
+    st.divider()
     st.caption(f"👤 Logado como: **{st.session_state['usuario_logado']['nome']}**")
     modo_admin = st.toggle("🔧 Painel Admin") if eh_admin else False
 
@@ -1486,7 +1488,7 @@ if not st.session_state.spreadsheet_id and not st.session_state.modo_b3_direto:
     st.stop()
 
 # --- Barra Lateral ---
-with st.sidebar:
+with sidebar_controles:
     st.header("⚙️ Controles do Aporte")
 
     rotulo_olho = "👁️ Mostrar Patrimônio" if oculto else "🙈 Ocultar Patrimônio"
