@@ -1536,7 +1536,6 @@ with sidebar_controles:
             st.session_state.pop("df_b3_upload", None)
             st.rerun()
 
-    st.divider()
 with sidebar_aporte:   
     valor_aporte = st.number_input(
         "💰 Quanto vai aportar hoje? (R$)",
