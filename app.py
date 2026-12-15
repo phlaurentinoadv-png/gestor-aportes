@@ -12,6 +12,9 @@ import streamlit.components.v1 as components
 import yfinance as yf
 from google.oauth2.service_account import Credentials
 import hashlib
+import datetime
+import time
+import extra_streamlit_components as stx
 from datetime import datetime, timezone
 from supabase import create_client
 
@@ -58,6 +61,34 @@ def verificar_login(email: str, senha: str):
 if "usuario_logado" not in st.session_state:
     st.session_state["usuario_logado"] = None
 
+# ================= AUTO-LOGIN VIA COOKIE =================
+if not st.session_state["usuario_logado"]:
+    cookie_auth = cookie_manager.get("gestor_aportes_auth")
+    if cookie_auth and "|" in str(cookie_auth):
+        email_c, token_c = str(cookie_auth).split("|", 1)
+        try:
+            resp = (
+                conectar_supabase()
+                .table("usuarios")
+                .select("*")
+                .eq("email", email_c)
+                .eq("status", "ativo")
+                .execute()
+            )
+            if resp.data:
+                u_cookie = resp.data[0]
+                token_esperado = gerar_hash(f"{u_cookie['email']}:{u_cookie['senha_hash']}")
+                if token_c == token_esperado:
+                    st.session_state["usuario_logado"] = u_cookie
+                    link_salvo = (u_cookie.get("link_planilha") or "").strip()
+                    if link_salvo:
+                        m_id = re.search(r"/d/([a-zA-Z0-9-_]+)", link_salvo)
+                        st.session_state["spreadsheet_id"] = m_id.group(1) if m_id else link_salvo
+                    else:
+                        st.session_state["spreadsheet_id"] = ""
+        except Exception:
+            pass
+# =========================================================
 if not st.session_state["usuario_logado"]:
     col_e, col_centro, col_d = st.columns([1, 2, 1])
     with col_centro:
@@ -81,6 +112,15 @@ if not st.session_state["usuario_logado"]:
                             st.session_state["spreadsheet_id"] = m_id.group(1) if m_id else link_salvo
                         else:
                             st.session_state["spreadsheet_id"] = ""
+                        token_auth = gerar_hash(f"{resultado['email']}:{resultado['senha_hash']}")
+                        expira_em = datetime.datetime.now() + datetime.timedelta(days=30)
+                        cookie_manager.set(
+                            "gestor_aportes_auth",
+                            f"{resultado['email']}|{token_auth}",
+                            expires_at=expira_em,
+                        )
+                        time.sleep(0.5)
+                                                
                         st.rerun()
                     else:
                         st.error(resultado)
@@ -118,8 +158,10 @@ with st.sidebar:
                     st.success("Senha alterada com sucesso!")
 
     if st.button("🚪 Sair", use_container_width=True):
+        cookie_manager.delete("gestor_aportes_auth")
         st.session_state["usuario_logado"] = None
         st.session_state["spreadsheet_id"] = ""
+        time.sleep(0.5)
         st.rerun()
     st.divider()
 
