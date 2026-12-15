@@ -12,7 +12,7 @@ import streamlit.components.v1 as components
 import yfinance as yf
 from google.oauth2.service_account import Credentials
 import hashlib
-import datetime
+import datetime as dt
 import time
 import extra_streamlit_components as stx
 from datetime import datetime, timezone
@@ -113,7 +113,7 @@ if not st.session_state["usuario_logado"]:
                         else:
                             st.session_state["spreadsheet_id"] = ""
                         token_auth = gerar_hash(f"{resultado['email']}:{resultado['senha_hash']}")
-                        expira_em = datetime.datetime.now() + datetime.timedelta(days=30)
+                        expira_em = dt.datetime.now() + dt.timedelta(days=30)
                         cookie_manager.set(
                             "gestor_aportes_auth",
                             f"{resultado['email']}|{token_auth}",
