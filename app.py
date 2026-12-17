@@ -325,6 +325,18 @@ st.markdown(
         font-weight: 700 !important;
     }
 
+    /* Harmonia Neon em Sliders, Checkboxes e Radio Buttons */
+    div[data-testid="stSlider"] div[role="slider"] {
+        background-color: #2dd4bf !important;
+        border-color: #2dd4bf !important;
+    }
+    div[data-testid="stSlider"] [data-testid="stThumbValue"] {
+        color: #2dd4bf !important;
+    }
+    div[data-testid="stCheckbox"] label span[data-baseweb="checkbox"] {
+        accent-color: #2dd4bf !important;
+    }
+
 /* Compacta os 3 cards de mercado do cabeçalho (Dólar, Ibovespa, CDI) */
     div[data-testid="stHorizontalBlock"]:first-of-type div[data-testid="stMetric"] {
         padding: 8px 12px !important;
@@ -1753,55 +1765,56 @@ classe_botao = st.radio(
     horizontal=True,
     label_visibility="collapsed",
 )
-with st.expander("☁️ Salvar sua carteira na nuvem (Nunca mais precise baixar arquivo da B3 todo mês)", expanded=False):
-        st.info(
-            "💡 **Por que fazer isso?** Enviando o arquivo da B3 agora, o sistema cria uma planilha inteligente na sua conta do Google. "
-            "Depois disso, suas cotações passam a atualizar sozinhas todos os dias!"
-        )
+if st.session_state.modo_b3_direto:
+    with st.expander("☁️ Salvar sua carteira na nuvem (Nunca mais precise baixar arquivo da B3 todo mês)", expanded=False):
+            st.info(
+                "💡 **Por que fazer isso?** Enviando o arquivo da B3 agora, o sistema cria uma planilha inteligente na sua conta do Google. "
+                "Depois disso, suas cotações passam a atualizar sozinhas todos os dias!"
+            )
 
-        st.markdown(
-            """
-            **Siga estes 4 passos simples (leva menos de 1 minuto):**
+            st.markdown(
+                """
+                **Siga estes 4 passos simples (leva menos de 1 minuto):**
 
-            1. **Crie uma planilha vazia:** Clique no link 👉 **[sheets.new](https://sheets.new)** (isso abre uma planilha em branco no seu Google Drive).
-            2. **Copie o e-mail do nosso robô:** Clique no ícone de copiar no quadradinho abaixo:
-            """
-        )
+                1. **Crie uma planilha vazia:** Clique no link 👉 **[sheets.new](https://sheets.new)** (isso abre uma planilha em branco no seu Google Drive).
+                2. **Copie o e-mail do nosso robô:** Clique no ícone de copiar no quadradinho abaixo:
+                """
+            )
 
-        if email_robo:
-            st.code(email_robo, language=None)
+            if email_robo:
+                st.code(email_robo, language=None)
 
-        st.markdown(
-            """
-            3. **Dê permissão ao robô:** Lá na planilha que você abriu, clique no botão azul **Compartilhar** (canto superior direito), cole o e-mail acima, mude a opção ao lado de *Leitor* para **Editor** ⚠️ e clique em **Enviar**.
-            4. **Conecte aqui:** Copie o endereço (link) lá do topo do navegador da sua planilha, cole na caixa abaixo e clique no botão verde:
-            """
-        )
+            st.markdown(
+                """
+                3. **Dê permissão ao robô:** Lá na planilha que você abriu, clique no botão azul **Compartilhar** (canto superior direito), cole o e-mail acima, mude a opção ao lado de *Leitor* para **Editor** ⚠️ e clique em **Enviar**.
+                4. **Conecte aqui:** Copie o endereço (link) lá do topo do navegador da sua planilha, cole na caixa abaixo e clique no botão verde:
+                """
+            )
 
-        link_destino_b3 = st.text_input(
-            "🔗 Cole aqui o link da sua planilha Google:",
-            placeholder="https://docs.google.com/spreadsheets/d/...",
-            key="link_salvar_b3_nuvem",
-        )
+            link_destino_b3 = st.text_input(
+                "🔗 Cole aqui o link da sua planilha Google:",
+                placeholder="https://docs.google.com/spreadsheets/d/...",
+                key="link_salvar_b3_nuvem",
+            )
 
-        if st.button("🚀 Criar Minha Planilha Inteligente Agora", type="primary", use_container_width=True):
-            id_dest = extrair_id_planilha(link_destino_b3)
-            if not id_dest:
-                st.warning("⚠️ O link parece incompleto. Copie todo o endereço da barra do navegador da sua planilha e cole acima.")
-            else:
-                try:
-                    with st.spinner("Montando sua carteira na nuvem com cotações automáticas..."):
-                        salvar_b3_no_google_sheets(id_dest, st.session_state.df_b3_custom)
-                    st.cache_data.clear()
-                    st.session_state.spreadsheet_id = id_dest
-                    st.session_state.modo_b3_direto = False
-                    st.success("✅ Pronto! Sua carteira já está salva na nuvem e atualizando sozinha.")
-                    st.rerun()
-                except Exception as e:
-                    st.error(
-                        "❌ **Não consegui acessar sua planilha.**\n\n"
-                        "Confira se você clicou em **Compartilhar** na planilha, colou o e-mail do robô e selecionou a opção **Editor** (se deixar como *Leitor*, ele não consegue escrever seus ativos lá dentro)."
-                    )
+            if st.button("🚀 Criar Minha Planilha Inteligente Agora", type="primary", use_container_width=True):
+                id_dest = extrair_id_planilha(link_destino_b3)
+                if not id_dest:
+                    st.warning("⚠️ O link parece incompleto. Copie todo o endereço da barra do navegador da sua planilha e cole acima.")
+                else:
+                    try:
+                        with st.spinner("Montando sua carteira na nuvem com cotações automáticas..."):
+                            salvar_b3_no_google_sheets(id_dest, st.session_state.df_b3_custom)
+                        st.cache_data.clear()
+                        st.session_state.spreadsheet_id = id_dest
+                        st.session_state.modo_b3_direto = False
+                        st.success("✅ Pronto! Sua carteira já está salva na nuvem e atualizando sozinha.")
+                        st.rerun()
+                    except Exception as e:
+                        st.error(
+                            "❌ **Não consegui acessar sua planilha.**\n\n"
+                            "Confira se você clicou em **Compartilhar** na planilha, colou o e-mail do robô e selecionou a opção **Editor** (se deixar como *Leitor*, ele não consegue escrever seus ativos lá dentro)."
+                        )
 classes_filtradas = todas_classes if classe_botao == "TODAS AS CLASSES" else [classe_botao]
 
 df_equilibrio = preparar_dados_equilibrio(df_carteira, valor_aporte)
@@ -1841,15 +1854,16 @@ if classe_botao == "TODAS AS CLASSES" and pat_com_caixa > 0:
         valor_pat_exibir = fmt_brl(pat_com_caixa)
         if valor_caixa > 0:
             sub_pat_exibir = f"{sub_pat_exibir} • Caixa: {fmt_brl(valor_caixa)}"
-m1.metric(f"Patrimônio ({classe_botao})", valor_pat_exibir, sub_pat_exibir)
+m1.metric(f"Patrimônio ({classe_botao})", valor_pat_exibir, sub_pat_exibir, delta_color="off")
 
 valor_def_exibir = "R$ ••••••" if oculto else fmt_brl(deficit_classe)
-m2.metric("Necessário para Equilíbrio", valor_def_exibir, "Soma do déficit da seleção")
+m2.metric("Necessário para Equilíbrio", valor_def_exibir, "Soma do déficit da seleção", delta_color="off")
 
 m3.metric(
     "🛡️ Aderência às Metas",
     f"{nota_aderencia}/100",
     status_aderencia,
+    delta_color="off",
     help="Mede matematicamente o quanto os pesos atuais estão próximos das metas definidas por você.",
 )
 
@@ -1857,7 +1871,7 @@ if not mais_atrasado.empty:
     top_ativo = mais_atrasado.iloc[0]
     sinal_fmt = f"{top_ativo['Sinal (%)']:.0f}%"
     falta_fmt = fmt_brl(top_ativo["Déficit (R$)"])
-    m4.metric("Mais Atrasado na Seleção", top_ativo["Ativo"], f"Sinal: {sinal_fmt} | Falta {falta_fmt}")
+    m4.metric("Mais Atrasado na Seleção", top_ativo["Ativo"], f"Sinal: {sinal_fmt} | Falta {falta_fmt}", delta_color="off")
 
 st.divider()
 
