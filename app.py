@@ -124,6 +124,10 @@ if not st.session_state["usuario_logado"]:
                         st.rerun()
                     else:
                         st.error(resultado)
+        st.caption(
+            "ℹ️ Ferramenta educacional de organização e rebalanceamento matemático. "
+            "Não constitui recomendação de investimento (CVM)."
+        )
     st.stop()
 
 ADMIN_EMAIL = "phlaurentinoadv@gmail.com"
@@ -143,48 +147,6 @@ st.markdown(
     [data-testid="stSidebar"] button p {
         text-align: center;
         width: 100%;
-    }
-    </style>
-    """,
-    unsafe_allow_html=True,
-)
-st.markdown(
-    """
-    <style>
-    /* Cards de métricas estilo Dashboard Neon */
-    [data-testid="stMetric"] {
-        background: linear-gradient(145deg, #111b2e 0%, #0b1324 100%);
-        border: 1px solid rgba(45, 212, 191, 0.22);
-        border-radius: 14px;
-        padding: 16px 18px;
-        box-shadow: 0 4px 18px rgba(0, 0, 0, 0.35);
-    }
-    [data-testid="stMetricLabel"] {
-        color: #94a3b8 !important;
-        font-size: 0.88rem !important;
-    }
-    [data-testid="stMetricValue"] {
-        color: #f8fafc !important;
-        font-weight: 700 !important;
-    }
-
-    /* Botão primário em verde neon */
-    button[kind="primary"] {
-        background: linear-gradient(90deg, #10b981 0%, #2dd4bf 100%) !important;
-        color: #06281e !important;
-        border: none !important;
-        font-weight: 700 !important;
-        border-radius: 10px !important;
-    }
-    button[kind="primary"]:hover {
-        filter: brightness(1.08);
-    }
-
-    /* Containers e expanders com borda sutil */
-    [data-testid="stExpander"] {
-        background-color: #0f172a;
-        border: 1px solid rgba(148, 163, 184, 0.18);
-        border-radius: 12px;
     }
     </style>
     """,
@@ -311,54 +273,55 @@ if eh_admin and modo_admin:
 st.markdown(
     """
     <style>
-    /* === PALETA EXECUTIVA 60-30-10 === */
-    /* 60% Azul Marinho Profundo (#0B192C) | 30% Marfim Suave (#F7F5F0) | 10% Ouro Antigo (#C5A059) */
+    /* === TEMA DASHBOARD FINANCEIRO NEON === */
     .stApp {
-        background-color: #0B192C;
-        color: #F7F5F0;
+        background-color: #070d19;
+        color: #f8fafc;
     }
 
-    /* Cards de Métricas em Marfim Suave com borda Ouro Antigo */
+    /* Cards de Métricas Neon */
     div[data-testid="stMetric"] {
-        background-color: #F7F5F0 !important;
-        border-left: 5px solid #C5A059 !important;
-        border-radius: 10px !important;
+        background: linear-gradient(145deg, #111b2e 0%, #0b1324 100%) !important;
+        border: 1px solid rgba(45, 212, 191, 0.25) !important;
+        border-left: 4px solid #2dd4bf !important;
+        border-radius: 14px !important;
         padding: 14px 16px !important;
-        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+        box-shadow: 0 4px 18px rgba(0, 0, 0, 0.35);
     }
     div[data-testid="stMetric"] label,
     div[data-testid="stMetric"] [data-testid="stMetricLabel"] {
-        color: #102A43 !important;
+        color: #94a3b8 !important;
         font-weight: 600 !important;
     }
     div[data-testid="stMetric"] [data-testid="stMetricValue"] {
-        color: #0B192C !important;
+        color: #f8fafc !important;
         font-weight: 700 !important;
     }
 
-    /* Botões com Ouro Antigo */
+    /* Botão primário em Verde Neon */
     .stButton > button[kind="primary"] {
-        background-color: #C5A059 !important;
-        color: #0B192C !important;
+        background: linear-gradient(90deg, #10b981 0%, #2dd4bf 100%) !important;
+        color: #06281e !important;
         border: none !important;
         font-weight: 700 !important;
+        border-radius: 10px !important;
     }
     .stButton > button[kind="primary"]:hover {
-        background-color: #D4B475 !important;
-        color: #0B192C !important;
+        filter: brightness(1.08);
+        color: #06281e !important;
     }
 
-    /* Expanders (Caixas expansíveis) com borda Ouro Antigo */
+    /* Expanders (Caixas expansíveis) com borda Neon sutil */
     div[data-testid="stExpander"] {
-        border: 1px solid rgba(197, 160, 89, 0.45) !important;
-        border-radius: 10px !important;
-        background-color: #112440 !important;
+        border: 1px solid rgba(45, 212, 191, 0.22) !important;
+        border-radius: 12px !important;
+        background-color: #0f172a !important;
     }
 
-    /* Abas estilizadas com destaque Ouro Antigo */
+    /* Abas estilizadas com destaque Neon */
     button[data-baseweb="tab"][aria-selected="true"] {
-        color: #C5A059 !important;
-        border-bottom-color: #C5A059 !important;
+        color: #2dd4bf !important;
+        border-bottom-color: #2dd4bf !important;
         font-weight: 700 !important;
     }
 
@@ -380,28 +343,28 @@ st.markdown(
 
     /* Destaca e aumenta os botões de filtro de Classes de Ativos */
     div[data-testid="stRadio"] > label p {
-        font-size: 1.05rem !important;
+        font-size: 1.02rem !important;
         font-weight: 700 !important;
-        color: #C5A059 !important;
+        color: #2dd4bf !important;
     }
     div[data-testid="stRadio"] div[role="radiogroup"] {
         gap: 10px !important;
         padding-top: 4px;
     }
     div[data-testid="stRadio"] div[role="radiogroup"] label {
-        background-color: #13294B !important;
-        border: 1px solid rgba(197, 160, 89, 0.35) !important;
-        border-radius: 8px !important;
+        background-color: #0f172a !important;
+        border: 1px solid rgba(45, 212, 191, 0.30) !important;
+        border-radius: 10px !important;
         padding: 8px 14px !important;
         transition: all 0.2s ease;
     }
     div[data-testid="stRadio"] div[role="radiogroup"] label:hover {
-        border-color: #C5A059 !important;
+        border-color: #2dd4bf !important;
     }
     div[data-testid="stRadio"] div[role="radiogroup"] label p {
         font-size: 0.95rem !important;
         font-weight: 600 !important;
-        color: #F7F5F0 !important;
+        color: #f8fafc !important;
     }
     /* === AJUSTES ESPECÍFICOS PARA IPHONE E TELAS PEQUENAS === */
     @media (max-width: 768px) {
@@ -745,7 +708,6 @@ def obter_historico_comparativo(periodo: str, tickers_pesos: tuple, pct_cdi: flo
         pass
 
     return df_res
-@st.cache_data(ttl=600)
 @st.cache_data(ttl=86400)
 def obter_fundamentos_b3() -> dict:
     """Busca indicadores fundamentalistas, Graham, Bazin, Margem Líquida e Vacância no Fundamentus (cache 24h)."""
@@ -994,7 +956,6 @@ def obter_indicadores_mercado():
 
     return dados
 
-@st.cache_data(ttl=900)
 @st.cache_data(ttl=600)
 def buscar_noticias_rss(consulta: str, limite: int = 8, dias: int = 7):
     # Adiciona o filtro temporal (when:7d) para trazer apenas matérias da última semana
@@ -1492,7 +1453,7 @@ if st.session_state.spreadsheet_id:
 if not st.session_state.spreadsheet_id and not st.session_state.modo_b3_direto:
     st.markdown('<h1 translate="no">📈 Gestor Inteligente de Aportes</h1>', unsafe_allow_html=True)
 
-    # Painel de Indicadores Estilo Status Invest logo na entrada
+    # Painel de Indicadores de Mercado logo na entrada
     k1, k2, k3 = st.columns(3)
     with k1:
         val_d = mercado_live["dolar_val"]
@@ -1697,7 +1658,7 @@ with sidebar_alertas:
 
     qtd_oport = len(df_oportunidades) if ("df_oportunidades" in locals() and not df_oportunidades.empty) else 0
     if st.button(
-        f"🔔 Alertas de Compra ({qtd_oport})",
+        f"🔔 Alertas de Preço-Teto ({qtd_oport})",
         use_container_width=True,
     ):
         st.session_state["painel_alerta_ativo"] = (
@@ -1726,7 +1687,7 @@ with sidebar_alertas:
                 st.session_state.tetos_manuais.pop(ativo_teto_sel, None)
             st.rerun()
 
-# --- Cabeçalho e Indicadores de Mercado Estilo Status Invest ---
+# --- Cabeçalho e Indicadores de Mercado ---
 col_titulo, col_dolar, col_ibov, col_cdi = st.columns([2.4, 1, 1, 1])
 with col_titulo:
     st.markdown('<h1 translate="no">📈 Gestor Inteligente de Aportes</h1>', unsafe_allow_html=True)
@@ -1850,7 +1811,19 @@ patrimonio_filtrado = df_visao_classe["Valor Atual (R$)"].sum()
 deficit_classe = df_visao_classe[~df_visao_classe["Bloqueado"]]["Déficit (R$)"].sum()
 mais_atrasado = df_visao_classe[~df_visao_classe["Bloqueado"]].sort_values("Sinal (%)")
 
-m1, m2, m3 = st.columns(3)
+# Cálculo da Aderência às Metas (0 a 100)
+desvio_total = (df_visao_classe["Peso Atual (%)"] - df_visao_classe["Peso Ideal (%)"]).abs().sum()
+nota_aderencia = max(0, min(100, round(100 - (desvio_total / 2.0))))
+if nota_aderencia >= 85:
+    status_aderencia = "Excelente aderência"
+elif nota_aderencia >= 70:
+    status_aderencia = "Boa distribuição"
+elif nota_aderencia >= 50:
+    status_aderencia = "Atenção ao equilíbrio"
+else:
+    status_aderencia = "Carteira desbalanceada"
+
+m1, m2, m3, m4 = st.columns(4)
 
 valor_pat_exibir = "R$ ••••••" if oculto else fmt_brl(patrimonio_filtrado)
 if classe_botao == "TODAS AS CLASSES" and meta_info["custo_total"] > 0:
@@ -1862,7 +1835,7 @@ else:
 
 pat_com_caixa = float(meta_info.get("patrimonio_com_caixa", 0.0))
 if classe_botao == "TODAS AS CLASSES" and pat_com_caixa > 0:
-    base_invest = float(df_exibir["Valor Atual (R$)"].sum()) if "df_exibir" in locals() else 0.0
+    base_invest = float(df_visao_classe["Valor Atual (R$)"].sum())
     valor_caixa = max(0.0, pat_com_caixa - base_invest) if base_invest > 0 else 0.0
     if not oculto:
         valor_pat_exibir = fmt_brl(pat_com_caixa)
@@ -1873,11 +1846,18 @@ m1.metric(f"Patrimônio ({classe_botao})", valor_pat_exibir, sub_pat_exibir)
 valor_def_exibir = "R$ ••••••" if oculto else fmt_brl(deficit_classe)
 m2.metric("Necessário para Equilíbrio", valor_def_exibir, "Soma do déficit da seleção")
 
+m3.metric(
+    "🛡️ Aderência às Metas",
+    f"{nota_aderencia}/100",
+    status_aderencia,
+    help="Mede matematicamente o quanto os pesos atuais estão próximos das metas definidas por você.",
+)
+
 if not mais_atrasado.empty:
     top_ativo = mais_atrasado.iloc[0]
     sinal_fmt = f"{top_ativo['Sinal (%)']:.0f}%"
     falta_fmt = fmt_brl(top_ativo["Déficit (R$)"])
-    m3.metric("Mais Atrasado na Seleção", top_ativo["Ativo"], f"Sinal: {sinal_fmt} | Falta {falta_fmt}")
+    m4.metric("Mais Atrasado na Seleção", top_ativo["Ativo"], f"Sinal: {sinal_fmt} | Falta {falta_fmt}")
 
 st.divider()
 
@@ -2066,7 +2046,7 @@ with aba_sugestao:
         elif painel_ativo == "compras":
             st.divider()
             col_t, col_f = st.columns([5, 1])
-            col_t.subheader("🔔 Alertas de Compra — Ativos abaixo do Preço-Teto")
+            col_t.subheader("🔔 Alertas de Preço-Teto — Ativos abaixo do limite configurado")
             if col_f.button("✖ Fechar", key="fechar_compras"):
                 st.session_state["painel_alerta_ativo"] = None
                 st.rerun()
@@ -2101,6 +2081,51 @@ with aba_sugestao:
                         f"Qtd: **{row['Qtd Estimada']} un.** | Cotação: {fmt_brl(row['Cotação (R$)'])}"
                     )
 
+            # --- Simulador Inteligente: Antes x Depois ---
+            st.divider()
+            st.markdown("#### 🔄 Simulação da Carteira: Antes x Depois do Aporte")
+            df_sim = df_equilibrio.copy()
+            mapa_aportes = sugestao.set_index("Ativo")["Aporte Sugerido (R$)"].to_dict()
+            df_sim["Aporte (R$)"] = df_sim["Ativo"].map(mapa_aportes).fillna(0.0)
+            df_sim["Valor Após Aporte (R$)"] = df_sim["Valor Atual (R$)"] + df_sim["Aporte (R$)"]
+            pat_apos = df_sim["Valor Após Aporte (R$)"].sum()
+            df_sim["Peso Após Aporte (%)"] = (
+                ((df_sim["Valor Após Aporte (R$)"] / pat_apos) * 100).round(2) if pat_apos > 0 else 0.0
+            )
+
+            desvio_antes_geral = (df_sim["Peso Atual (%)"] - df_sim["Peso Ideal (%)"]).abs().sum()
+            nota_antes_geral = max(0, min(100, round(100 - (desvio_antes_geral / 2.0))))
+            desvio_depois_geral = (df_sim["Peso Após Aporte (%)"] - df_sim["Peso Ideal (%)"]).abs().sum()
+            nota_depois_geral = max(0, min(100, round(100 - (desvio_depois_geral / 2.0))))
+
+            resumo_sim = (
+                df_sim.groupby("Classe", as_index=False)[["Peso Atual (%)", "Peso Após Aporte (%)", "Peso Ideal (%)"]]
+                .sum()
+                .sort_values("Peso Ideal (%)", ascending=False)
+            )
+
+            col_sim1, col_sim2 = st.columns([3, 2])
+            with col_sim1:
+                st.dataframe(
+                    resumo_sim,
+                    use_container_width=True,
+                    hide_index=True,
+                    column_config={
+                        "Peso Atual (%)": st.column_config.NumberColumn("Atual (%)", format="%.1f%%"),
+                        "Peso Após Aporte (%)": st.column_config.NumberColumn("Após Aporte (%)", format="%.1f%%"),
+                        "Peso Ideal (%)": st.column_config.NumberColumn("Meta (%)", format="%.1f%%"),
+                    },
+                )
+            with col_sim2:
+                st.info(
+                    f"**Por que essa sugestão?**\n\n"
+                    f"✅ **Aderência às Metas:** vai de **{nota_antes_geral}/100** para **{nota_depois_geral}/100**\n\n"
+                    f"✅ **Foco no equilíbrio:** prioriza os ativos mais distantes da meta que você definiu\n\n"
+                    f"✅ **Diversificação:** distribui o aporte em **{len(sugestao)}** ativo(s) elegível(is)\n\n"
+                    f"*Simulação matemática baseada exclusivamente nas suas metas. Não é recomendação de investimento.*"
+                )
+
+            st.divider()
             st.markdown("#### Detalhamento Completo da Ordem")
             st.dataframe(
                 sugestao[[
@@ -2128,25 +2153,57 @@ with aba_sugestao:
             )
 
 with aba_equilibrio:
-    st.subheader(f"⚖️ O que fazer para equilibrar: {classe_botao}")
-    st.caption("Veja todos os ativos que você possui nessa categoria, o setor, o peso atual vs. ideal e exatamente quanto falta aportar em cada um.")
+    st.subheader(f"⚖️ Raio-X da Carteira: {classe_botao}")
+    st.caption("Visão enxuta dos seus ativos: peso atual vs. ideal, diferença em pontos percentuais e valor necessário para equilíbrio.")
 
-    df_exibir = df_visao_classe.sort_values(by=["Déficit (R$)", "Sinal (%)"], ascending=[False, True])
+    df_exibir = df_visao_classe.sort_values(by=["Déficit (R$)", "Sinal (%)"], ascending=[False, True]).copy()
+    df_exibir["Diferença (%)"] = (df_exibir["Peso Atual (%)"] - df_exibir["Peso Ideal (%)"]).round(2)
+
+    def _rotulo_situacao(row):
+        if row["Bloqueado"]:
+            return "⛔ Bloqueado"
+        if row["Diferença Equilíbrio (R$)"] > 10:
+            return "🟡 Abaixo da Meta"
+        if row["Diferença Equilíbrio (R$)"] < -10:
+            return "🔵 Acima da Meta"
+        return "🟢 Equilibrado"
+
+    df_exibir["Situação"] = df_exibir.apply(_rotulo_situacao, axis=1)
+
+    filtro_sit = st.radio(
+        "Filtrar por situação:",
+        options=["Todos", "🟡 Abaixo da Meta", "🔵 Acima da Meta", "🟢 Equilibrado", "⛔ Bloqueado"],
+        horizontal=True,
+    )
+    df_raiox_view = df_exibir if filtro_sit == "Todos" else df_exibir[df_exibir["Situação"] == filtro_sit]
 
     st.dataframe(
-        df_exibir[[
-            "Classe", "Ativo", "Setor", "Valor Atual (R$)", "Peso Atual (%)",
-            "Peso Ideal (%)", "Meta Equilíbrio (R$)", "Ação para Equilíbrio", "Anotações"
+        df_raiox_view[[
+            "Ativo", "Classe", "Peso Atual (%)", "Peso Ideal (%)",
+            "Diferença (%)", "Déficit (R$)", "Situação"
         ]],
         use_container_width=True,
         hide_index=True,
         column_config={
-            "Valor Atual (R$)": st.column_config.NumberColumn(format="R$ %.2f"),
             "Peso Atual (%)": st.column_config.NumberColumn(format="%.2f%%"),
             "Peso Ideal (%)": st.column_config.NumberColumn(format="%.2f%%"),
-            "Meta Equilíbrio (R$)": st.column_config.NumberColumn("Valor Ideal (R$)", format="R$ %.2f"),
+            "Diferença (%)": st.column_config.NumberColumn("Diferença", format="%+.2f%%"),
+            "Déficit (R$)": st.column_config.NumberColumn("Valor p/ Equilíbrio", format="R$ %.2f"),
         },
     )
+
+    with st.expander("🔍 Ver detalhes completos (Setor, Valor Atual, Valor Ideal e Anotações)", expanded=False):
+        st.dataframe(
+            df_raiox_view[[
+                "Ativo", "Setor", "Valor Atual (R$)", "Meta Equilíbrio (R$)", "Ação para Equilíbrio", "Anotações"
+            ]],
+            use_container_width=True,
+            hide_index=True,
+            column_config={
+                "Valor Atual (R$)": st.column_config.NumberColumn(format="R$ %.2f"),
+                "Meta Equilíbrio (R$)": st.column_config.NumberColumn("Valor Ideal (R$)", format="R$ %.2f"),
+            },
+        )
     st.divider()
     st.subheader("📊 Indicadores Fundamentalistas B3 (Fundamentus)")
     st.caption("Múltiplos atualizados diariamente para Ações e FIIs da sua carteira:")
@@ -2210,7 +2267,7 @@ with aba_equilibrio:
                         nota += 1.0
 
                     if nota >= 7.0 and abaixo_teto:
-                        sinal = "🟢 COMPRA (Abaixo do Teto)"
+                        sinal = "🟢 Abaixo do Teto (Bazin)"
                         alertas_compra.append(
                             f"**{tk_limpo}** (Ação | Nota {nota:.1f}) — Cotação R$ {cot:.2f} abaixo do Teto Bazin R$ {bazin:.2f}"
                         )
@@ -2246,7 +2303,7 @@ with aba_equilibrio:
                         nota += 1.5
 
                     if nota >= 7.0 and abaixo_teto:
-                        sinal = "🟢 COMPRA (P/VP ≤ 1)"
+                        sinal = "🟢 P/VP ≤ 1 (Critério Objetivo)"
                         alertas_compra.append(
                             f"**{tk_limpo}** (FII | Nota {nota:.1f}) — Descontado com P/VP {pvp:.2f} e DY {dy:.2f}%"
                         )
@@ -2278,11 +2335,11 @@ with aba_equilibrio:
             alertas_unicos = list(dict.fromkeys(alertas_compra))
             if alertas_unicos:
                 st.success(
-                    "🔔 **Alertas de Compra (Bons Fundamentos & Preço-Teto):**\n\n"
+                    "🔔 **Ativos nos Critérios Objetivos (Fundamentos & Preço-Teto):**\n\n"
                     + "\n".join(f"- {al}" for al in alertas_unicos)
                 )
             else:
-                st.info("Nenhum ativo filtrado atingiu nota ≥ 7,0 para alerta de compra no momento.")
+                st.info("Nenhum ativo filtrado atingiu pontuação ≥ 7,0 nos critérios objetivos no momento.")
 
             df_fund_view = (
                 pd.DataFrame(linhas_fund)
@@ -2487,52 +2544,53 @@ with aba_evolucao:
             c_r1, c_r2, c_r3, c_r4 = st.columns(4)
             c_r1.metric("Volatilidade Anual", f"{vol_anual:.2f}%", help="Mede a oscilação da carteira no período.")
             c_r2.metric(
-            "Índice de Sharpe",
-            f"{sharpe:.2f}",
-            "Bom (> 1.0)" if sharpe >= 1.0 else ("Neutro" if sharpe >= 0 else "Abaixo do CDI"),
-            delta_color="normal" if sharpe >= 0 else "off",
-        )
-        c_r3.metric("IPCA no Período", f"{ipca_periodo:.2f}%")
-        c_r4.metric(
-            "Ganho Real (acima IPCA)",
-            f"{rent_real_pct:.2f}%",
-            "Acima da inflação" if rent_real_pct > 0 else "Abaixo da inflação",
-            delta_color="normal" if rent_real_pct > 0 else "off",
-        )
-            # --- DIAGNÓSTICO AUTOMÁTICO DE RISCO & RENTABILIDADE ---
-        if vol_anual < 10:
-            txt_vol = f"**Oscilação baixa ({vol_anual:.2f}%):** sua carteira está se comportando de forma defensiva, com pouca variação diária."
-        elif vol_anual <= 18:
-            txt_vol = f"**Oscilação moderada ({vol_anual:.2f}%):** nível saudável para uma carteira mista de Ações e FIIs (abaixo da volatilidade típica do Ibovespa)."
-        else:
-            txt_vol = f"**Oscilação alta ({vol_anual:.2f}%):** a carteira está sofrendo variações mais fortes no período, exigindo estômago para quedas pontuais."
-
-        if sharpe >= 1.0:
-            txt_sharpe = f"**Eficiência excelente (Sharpe {sharpe:.2f}):** você está sendo muito bem remunerado pelo risco que correu acima do CDI."
-        elif sharpe > 0:
-            txt_sharpe = f"**Eficiência positiva (Sharpe {sharpe:.2f}):** a carteira superou o CDI, compensando o risco assumido."
-        else:
-            txt_sharpe = f"**Abaixo do CDI no período (Sharpe {sharpe:.2f}):** no recorte atual, a renda fixa livre de risco (CDI) rendeu mais que a carteira. Isso é comum em fases de queda da bolsa ou abertura de juros — observe se o período analisado é curto."
-
-        if rent_real_pct > 0:
-            txt_real = f"**Ganho real positivo (+{rent_real_pct:.2f}% acima do IPCA de {ipca_periodo:.2f}%):** seu patrimônio cresceu acima da inflação, aumentando seu poder de compra."
-        else:
-            txt_real = f"**Perda real momentânea ({rent_real_pct:.2f}% frente ao IPCA de {ipca_periodo:.2f}%):** a variação da cota ficou abaixo da inflação neste recorte. Lembre-se de avaliar junto com os **proventos reinvestidos** e o horizonte de longo prazo."
-
-        if rent_real_pct > 0 and sharpe > 0:
-            st.success(f"🧭 **Leitura da Carteira:** {txt_vol}\n\n• {txt_sharpe}\n\n• {txt_real}")
-        elif rent_real_pct <= 0 and sharpe <= 0:
-            st.warning(f"🧭 **Leitura da Carteira:** {txt_vol}\n\n• {txt_sharpe}\n\n• {txt_real}")
-        else:
-            st.info(f"🧭 **Leitura da Carteira:** {txt_vol}\n\n• {txt_sharpe}\n\n• {txt_real}")
-
-        with st.expander("📘 O que significa cada indicador?", expanded=False):
-            st.markdown(
-                "- **Volatilidade Anual:** mede o quanto o valor da sua carteira sobe e desce. Quanto menor, mais estável.\n"
-                "- **Índice de Sharpe:** mostra se o risco valeu a pena frente ao CDI. Acima de `0` bateu o CDI; acima de `1,0` é considerado excelente.\n"
-                "- **IPCA no Período:** inflação oficial acumulada no intervalo analisado.\n"
-                "- **Ganho Real (acima do IPCA):** o quanto seu dinheiro realmente cresceu em poder de compra depois de descontar a inflação."
+                "Índice de Sharpe",
+                f"{sharpe:.2f}",
+                "Bom (> 1.0)" if sharpe >= 1.0 else ("Neutro" if sharpe >= 0 else "Abaixo do CDI"),
+                delta_color="normal" if sharpe >= 0 else "off",
             )
+            c_r3.metric("IPCA no Período", f"{ipca_periodo:.2f}%")
+            c_r4.metric(
+                "Ganho Real (acima IPCA)",
+                f"{rent_real_pct:.2f}%",
+                "Acima da inflação" if rent_real_pct > 0 else "Abaixo da inflação",
+                delta_color="normal" if rent_real_pct > 0 else "off",
+            )
+
+            # --- DIAGNÓSTICO AUTOMÁTICO DE RISCO & RENTABILIDADE ---
+            if vol_anual < 10:
+                txt_vol = f"**Oscilação baixa ({vol_anual:.2f}%):** sua carteira está se comportando de forma defensiva, com pouca variação diária."
+            elif vol_anual <= 18:
+                txt_vol = f"**Oscilação moderada ({vol_anual:.2f}%):** nível saudável para uma carteira mista de Ações e FIIs (abaixo da volatilidade típica do Ibovespa)."
+            else:
+                txt_vol = f"**Oscilação alta ({vol_anual:.2f}%):** a carteira está sofrendo variações mais fortes no período, exigindo estômago para quedas pontuais."
+
+            if sharpe >= 1.0:
+                txt_sharpe = f"**Eficiência excelente (Sharpe {sharpe:.2f}):** você está sendo muito bem remunerado pelo risco que correu acima do CDI."
+            elif sharpe > 0:
+                txt_sharpe = f"**Eficiência positiva (Sharpe {sharpe:.2f}):** a carteira superou o CDI, compensando o risco assumido."
+            else:
+                txt_sharpe = f"**Abaixo do CDI no período (Sharpe {sharpe:.2f}):** no recorte atual, a renda fixa livre de risco (CDI) rendeu mais que a carteira. Isso é comum em fases de queda da bolsa ou abertura de juros — observe se o período analisado é curto."
+
+            if rent_real_pct > 0:
+                txt_real = f"**Ganho real positivo (+{rent_real_pct:.2f}% acima do IPCA de {ipca_periodo:.2f}%):** seu patrimônio cresceu acima da inflação, aumentando seu poder de compra."
+            else:
+                txt_real = f"**Perda real momentânea ({rent_real_pct:.2f}% frente ao IPCA de {ipca_periodo:.2f}%):** a variação da cota ficou abaixo da inflação neste recorte. Lembre-se de avaliar junto com os **proventos reinvestidos** e o horizonte de longo prazo."
+
+            if rent_real_pct > 0 and sharpe > 0:
+                st.success(f"🧭 **Leitura da Carteira:** {txt_vol}\n\n• {txt_sharpe}\n\n• {txt_real}")
+            elif rent_real_pct <= 0 and sharpe <= 0:
+                st.warning(f"🧭 **Leitura da Carteira:** {txt_vol}\n\n• {txt_sharpe}\n\n• {txt_real}")
+            else:
+                st.info(f"🧭 **Leitura da Carteira:** {txt_vol}\n\n• {txt_sharpe}\n\n• {txt_real}")
+
+            with st.expander("📘 O que significa cada indicador?", expanded=False):
+                st.markdown(
+                    "- **Volatilidade Anual:** mede o quanto o valor da sua carteira sobe e desce. Quanto menor, mais estável.\n"
+                    "- **Índice de Sharpe:** mostra se o risco valeu a pena frente ao CDI. Acima de `0` bateu o CDI; acima de `1,0` é considerado excelente.\n"
+                    "- **IPCA no Período:** inflação oficial acumulada no intervalo analisado.\n"
+                    "- **Ganho Real (acima do IPCA):** o quanto seu dinheiro realmente cresceu em poder de compra depois de descontar a inflação."
+                )
 with aba_graficos:
     resumo_valores = (
         df_equilibrio.groupby("Classe")[["Valor Atual (R$)", "Déficit (R$)", "Peso Atual (%)", "Peso Ideal (%)"]]
@@ -2839,7 +2897,7 @@ st.divider()
 st.markdown(
     """
     <div style="text-align: center; color: #888888; font-size: 0.80rem; padding: 10px 0;">
-        <strong>Aviso Legal:</strong> O <strong>Gestor de Aportes</strong> é uma ferramenta exclusivamente educacional
+        <strong>Aviso Legal:</strong> O <strong>Gestor Inteligente de Aportes</strong> é uma ferramenta exclusivamente educacional
         e de organização pessoal de dados. As informações, cálculos, indicadores e sugestões de balanceamento exibidos
         não constituem recomendação de compra, venda ou manutenção de ativos financeiros, tampouco consultoria ou análise
         de valores mobiliários nos termos da regulamentação da CVM. Decisões de investimento são de inteira responsabilidade do usuário.
