@@ -152,9 +152,38 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
+plano_usuario = str(
+    st.session_state["usuario_logado"].get("plano") or ("premium" if eh_admin else "gratuito")
+).strip().lower()
+if plano_usuario not in {"gratuito", "inteligente", "premium"}:
+    plano_usuario = "premium" if eh_admin else "gratuito"
+
+mapa_planos_badge = {
+    "gratuito": ("🌱 Plano Gratuito", "#94a3b8", "rgba(148, 163, 184, 0.14)"),
+    "inteligente": ("⚡ Plano Inteligente", "#38bdf8", "rgba(56, 189, 248, 0.14)"),
+    "premium": ("👑 Plano Premium", "#2dd4bf", "rgba(45, 212, 191, 0.16)"),
+}
+badge_txt, badge_cor, badge_bg = mapa_planos_badge[plano_usuario]
+
 with st.sidebar:
     st.divider()
-    st.caption(f"👤 Logado como: **{st.session_state['usuario_logado']['nome']}**")
+    st.markdown(
+        f'''
+        <div style="background:{badge_bg}; border:1px solid {badge_cor}; border-radius:10px;
+                    padding:8px 12px; text-align:center; margin-bottom:8px;">
+            <div style="color:{badge_cor}; font-weight:700; font-size:0.9rem;">{badge_txt}</div>
+            <div style="color:#cbd5e1; font-size:0.75rem; margin-top:2px;">👤 {st.session_state['usuario_logado']['nome']}</div>
+        </div>
+        ''',
+        unsafe_allow_html=True,
+    )
+    if plano_usuario != "premium":
+        with st.expander("⭐ Conhecer Planos / Upgrade"):
+            st.markdown(
+                "**🌱 Gratuito (R$ 0):** carteira básica e simulação essencial.\n\n"
+                "**⚡ Inteligente (R$ 19,90/mês):** Raio-X completo, metas, simulações e alertas.\n\n"
+                "**👑 Premium (R$ 39,90/mês):** simulações avançadas, comparativos completos e exportações."
+            )
     modo_admin = st.toggle("🔧 Painel Admin") if eh_admin else False
 
     with st.expander("🔑 Alterar minha senha"):
@@ -198,7 +227,17 @@ if eh_admin and modo_admin:
 
     aba_lista, aba_novo = st.tabs(["👥 Usuários Cadastrados", "➕ Novo Usuário"])
 
-    with aba_lista:
+    tem_coluna_plano = True
+    try:
+        dados_usuarios = (
+            sb.table("usuarios")
+            .select("id, nome, email, status, plano, link_planilha, ultimo_acesso")
+            .order("id")
+            .execute()
+            .data
+        )
+    except Exception:
+        tem_coluna_plano = False
         dados_usuarios = (
             sb.table("usuarios")
             .select("id, nome, email, status, link_planilha, ultimo_acesso")
@@ -206,6 +245,12 @@ if eh_admin and modo_admin:
             .execute()
             .data
         )
+        st.info(
+            "💡 Para ativar o controle de planos no Supabase, execute uma única vez no **SQL Editor** do Supabase:\n"
+            "`ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS plano text DEFAULT 'gratuito';`"
+        )
+
+    with aba_lista:
         if dados_usuarios:
             df_users = pd.DataFrame(dados_usuarios)
             st.dataframe(df_users, use_container_width=True, hide_index=True)
@@ -220,6 +265,15 @@ if eh_admin and modo_admin:
                     "Status",
                     ["ativo", "bloqueado"],
                     index=0 if u_sel["status"] == "ativo" else 1,
+                )
+                planos_lista = ["gratuito", "inteligente", "premium"]
+                plano_atual_u = str(u_sel.get("plano") or "gratuito").lower()
+                idx_p = planos_lista.index(plano_atual_u) if plano_atual_u in planos_lista else 0
+                novo_plano = st.selectbox(
+                    "Plano",
+                    planos_lista,
+                    index=idx_p,
+                    disabled=not tem_coluna_plano,
                 )
                 novo_link = st.text_input(
                     "Link da Planilha (opcional)",
@@ -236,6 +290,8 @@ if eh_admin and modo_admin:
                         "status": novo_status,
                         "link_planilha": novo_link.strip() or None,
                     }
+                    if tem_coluna_plano:
+                        payload["plano"] = novo_plano
                     if nova_senha.strip():
                         payload["senha_hash"] = gerar_hash(nova_senha.strip())
                     sb.table("usuarios").update(payload).eq("id", u_sel["id"]).execute()
@@ -247,6 +303,12 @@ if eh_admin and modo_admin:
             nome_novo = st.text_input("Nome")
             email_novo = st.text_input("E-mail")
             senha_nova = st.text_input("Senha inicial", type="password")
+            plano_novo = st.selectbox(
+                "Plano inicial",
+                ["gratuito", "inteligente", "premium"],
+                index=0,
+                disabled=not tem_coluna_plano,
+            )
             link_novo = st.text_input("Link da Planilha (opcional)")
             cadastrar = st.form_submit_button("✅ Cadastrar Usuário", type="primary")
 
@@ -255,13 +317,16 @@ if eh_admin and modo_admin:
                     st.warning("Preencha nome, e-mail e senha.")
                 else:
                     try:
-                        sb.table("usuarios").insert({
+                        payload_novo = {
                             "nome": nome_novo.strip(),
                             "email": email_novo.strip().lower(),
                             "senha_hash": gerar_hash(senha_nova.strip()),
                             "status": "ativo",
                             "link_planilha": link_novo.strip() or None,
-                        }).execute()
+                        }
+                        if tem_coluna_plano:
+                            payload_novo["plano"] = plano_novo
+                        sb.table("usuarios").insert(payload_novo).execute()
                         st.success(f"Usuário {nome_novo} cadastrado com sucesso!")
                         st.rerun()
                     except Exception as e:
@@ -335,6 +400,11 @@ st.markdown(
     }
     div[data-testid="stCheckbox"] label span[data-baseweb="checkbox"] {
         accent-color: #2dd4bf !important;
+    }
+
+    /* Remove setinhas decorativas (↑) dos cards de resumo patrimonial (mantendo nos cards de mercado do topo) */
+    div[data-testid="stHorizontalBlock"]:not(:first-of-type) [data-testid="stMetricDelta"] svg {
+        display: none !important;
     }
 
 /* Compacta os 3 cards de mercado do cabeçalho (Dólar, Ibovespa, CDI) */
@@ -1430,7 +1500,15 @@ def preparar_dados_equilibrio(df: pd.DataFrame, valor_aporte: float):
     return df_calc
 
 
-def calcular_sugestao_aporte(df_calc: pd.DataFrame, valor_aporte: float, max_ativos: int, classes_selecionadas: list, apenas_cota_inteira: bool):
+def calcular_sugestao_aporte(
+    df_calc: pd.DataFrame,
+    valor_aporte: float,
+    max_ativos: int,
+    classes_selecionadas: list,
+    apenas_cota_inteira: bool,
+    objetivo: str = "⚖️ Equilibrar carteira",
+    fundamentos_map: dict = None,
+):
     elegiveis = df_calc[
         (~df_calc["Bloqueado"])
         & (df_calc["Classe"].isin(classes_selecionadas))
@@ -1441,7 +1519,30 @@ def calcular_sugestao_aporte(df_calc: pd.DataFrame, valor_aporte: float, max_ati
     if apenas_cota_inteira:
         elegiveis = elegiveis[(elegiveis["Cotação (R$)"] == 0) | (elegiveis["Cotação (R$)"] <= valor_aporte)]
 
-    selecionados = elegiveis.sort_values(by=["Sinal (%)", "Déficit (R$)"], ascending=[True, False]).head(max_ativos)
+    if elegiveis.empty:
+        return elegiveis
+
+    if objetivo == "💰 Buscar mais renda":
+        f_map = fundamentos_map or {}
+        def _score_renda(row):
+            tk = str(row["Ativo"]).replace(".SA", "").strip().upper()
+            dy = (f_map.get(tk) or {}).get("DY (%)")
+            bonus_classe = 4.0 if str(row["Classe"]).upper() in {"FUNDOS", "REITS", "RENDA FIXA"} else 0.0
+            return (float(dy) if dy is not None else 0.0) + bonus_classe
+
+        elegiveis["_score_obj"] = elegiveis.apply(_score_renda, axis=1)
+        selecionados = elegiveis.sort_values(
+            by=["_score_obj", "Sinal (%)", "Déficit (R$)"], ascending=[False, True, False]
+        ).head(max_ativos)
+    elif objetivo == "🚀 Priorizar crescimento":
+        elegiveis["_score_obj"] = elegiveis["Classe"].apply(
+            lambda c: 1 if str(c).upper() in {"AÇÕES", "STOCKS", "ETF EUA", "ETF BRASIL"} else 0
+        )
+        selecionados = elegiveis.sort_values(
+            by=["_score_obj", "Sinal (%)", "Déficit (R$)"], ascending=[False, True, False]
+        ).head(max_ativos)
+    else:
+        selecionados = elegiveis.sort_values(by=["Sinal (%)", "Déficit (R$)"], ascending=[True, False]).head(max_ativos)
 
     if selecionados.empty:
         return selecionados
@@ -1700,10 +1801,19 @@ with sidebar_alertas:
             st.rerun()
 
 # --- Cabeçalho e Indicadores de Mercado ---
+primeiro_nome = str(st.session_state["usuario_logado"].get("nome", "Investidor")).strip().split()[0]
+agora_str = datetime.now().strftime("%d/%m/%Y às %H:%M")
+
 col_titulo, col_dolar, col_ibov, col_cdi = st.columns([2.4, 1, 1, 1])
 with col_titulo:
-    st.markdown('<h1 translate="no">📈 Gestor Inteligente de Aportes</h1>', unsafe_allow_html=True)
-    st.caption(f"Fonte conectada: **{meta_info['titulo_planilha']}**")
+    st.markdown(
+        f'<h1 translate="no" style="margin-bottom:0;">Olá, <span style="color:#2dd4bf;">{primeiro_nome}</span>!</h1>',
+        unsafe_allow_html=True,
+    )
+    st.caption(
+        f"Seu próximo aporte começa com uma boa decisão. • "
+        f"Fonte: **{meta_info['titulo_planilha']}** • ✅ Atualizado em {agora_str}"
+    )
 with col_dolar:
     if dolar_usar > 0:
         delta_d = f"{mercado_live['dolar_var']:+.2f}%" if mercado_live["dolar_val"] > 0 else "Planilha"
@@ -2077,8 +2187,20 @@ with aba_sugestao:
                             f"Desconto: **{item['Margem (%)']:.1f}%** abaixo do teto"
                         )
     else:
+        objetivo_aporte = st.radio(
+            "🎯 Qual é o seu objetivo com este aporte?",
+            options=["⚖️ Equilibrar carteira", "💰 Buscar mais renda", "🚀 Priorizar crescimento"],
+            horizontal=True,
+        )
+        fund_para_sim = obter_fundamentos_b3() if objetivo_aporte == "💰 Buscar mais renda" else None
         sugestao = calcular_sugestao_aporte(
-            df_equilibrio, valor_aporte, max_ativos, classes_filtradas, apenas_acessiveis
+            df_equilibrio,
+            valor_aporte,
+            max_ativos,
+            classes_filtradas,
+            apenas_acessiveis,
+            objetivo=objetivo_aporte,
+            fundamentos_map=fund_para_sim,
         )
 
         if sugestao.empty:
@@ -2132,12 +2254,43 @@ with aba_sugestao:
                 )
             with col_sim2:
                 st.info(
-                    f"**Por que essa sugestão?**\n\n"
+                    f"**Por que essa sugestão? ({objetivo_aporte})**\n\n"
                     f"✅ **Aderência às Metas:** vai de **{nota_antes_geral}/100** para **{nota_depois_geral}/100**\n\n"
-                    f"✅ **Foco no equilíbrio:** prioriza os ativos mais distantes da meta que você definiu\n\n"
+                    f"✅ **Critério aplicado:** respeita as suas metas e o objetivo selecionado\n\n"
                     f"✅ **Diversificação:** distribui o aporte em **{len(sugestao)}** ativo(s) elegível(is)\n\n"
                     f"*Simulação matemática baseada exclusivamente nas suas metas. Não é recomendação de investimento.*"
                 )
+
+            fig_sim = go.Figure()
+            fig_sim.add_trace(go.Bar(
+                x=resumo_sim["Classe"],
+                y=resumo_sim["Peso Atual (%)"],
+                name="Atual (%)",
+                marker_color="#64748b",
+            ))
+            fig_sim.add_trace(go.Bar(
+                x=resumo_sim["Classe"],
+                y=resumo_sim["Peso Após Aporte (%)"],
+                name="Após Aporte (%)",
+                marker_color="#2dd4bf",
+            ))
+            fig_sim.add_trace(go.Bar(
+                x=resumo_sim["Classe"],
+                y=resumo_sim["Peso Ideal (%)"],
+                name="Meta (%)",
+                marker_color="#38bdf8",
+            ))
+            fig_sim.update_layout(
+                barmode="group",
+                height=310,
+                paper_bgcolor="rgba(0,0,0,0)",
+                plot_bgcolor="rgba(0,0,0,0)",
+                font=dict(color="#e2e8f0"),
+                margin=dict(t=25, b=15, l=10, r=10),
+                yaxis=dict(title="Participação (%)", gridcolor="rgba(148,163,184,0.15)"),
+                legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+            )
+            st.plotly_chart(fig_sim, use_container_width=True)
 
             st.divider()
             st.markdown("#### Detalhamento Completo da Ordem")
