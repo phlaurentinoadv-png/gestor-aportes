@@ -148,6 +148,48 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
+st.markdown(
+    """
+    <style>
+    /* Cards de métricas estilo Dashboard Neon */
+    [data-testid="stMetric"] {
+        background: linear-gradient(145deg, #111b2e 0%, #0b1324 100%);
+        border: 1px solid rgba(45, 212, 191, 0.22);
+        border-radius: 14px;
+        padding: 16px 18px;
+        box-shadow: 0 4px 18px rgba(0, 0, 0, 0.35);
+    }
+    [data-testid="stMetricLabel"] {
+        color: #94a3b8 !important;
+        font-size: 0.88rem !important;
+    }
+    [data-testid="stMetricValue"] {
+        color: #f8fafc !important;
+        font-weight: 700 !important;
+    }
+
+    /* Botão primário em verde neon */
+    button[kind="primary"] {
+        background: linear-gradient(90deg, #10b981 0%, #2dd4bf 100%) !important;
+        color: #06281e !important;
+        border: none !important;
+        font-weight: 700 !important;
+        border-radius: 10px !important;
+    }
+    button[kind="primary"]:hover {
+        filter: brightness(1.08);
+    }
+
+    /* Containers e expanders com borda sutil */
+    [data-testid="stExpander"] {
+        background-color: #0f172a;
+        border: 1px solid rgba(148, 163, 184, 0.18);
+        border-radius: 12px;
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
 with st.sidebar:
     st.divider()
     st.caption(f"👤 Logado como: **{st.session_state['usuario_logado']['nome']}**")
