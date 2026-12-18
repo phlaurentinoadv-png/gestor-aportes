@@ -12,6 +12,8 @@ import streamlit.components.v1 as components
 import yfinance as yf
 from google.oauth2.service_account import Credentials
 import hashlib
+import hmac
+import html
 import datetime as dt
 import time
 import extra_streamlit_components as stx
@@ -31,7 +33,37 @@ def conectar_supabase():
     return create_client(st.secrets["SUPABASE_URL"], st.secrets["SUPABASE_KEY"])
 
 def gerar_hash(senha: str) -> str:
-    return hashlib.sha256(senha.encode("utf-8")).hexdigest()
+    """Gera hash de senha com PBKDF2-HMAC-SHA256 e salt aleatório."""
+    salt = __import__("secrets").token_hex(16)
+    iteracoes = 600_000
+    digest = hashlib.pbkdf2_hmac(
+        "sha256", senha.encode("utf-8"), bytes.fromhex(salt), iteracoes
+    ).hex()
+    return f"pbkdf2_sha256${iteracoes}${salt}${digest}"
+
+
+def verificar_senha(senha: str, hash_armazenado: str) -> bool:
+    """Valida hashes novos e legados; SHA-256 legado é migrado no login."""
+    if not hash_armazenado:
+        return False
+    if hash_armazenado.startswith("pbkdf2_sha256$"):
+        try:
+            _, iteracoes_txt, salt, digest_esperado = hash_armazenado.split("$", 3)
+            digest = hashlib.pbkdf2_hmac(
+                "sha256", senha.encode("utf-8"), bytes.fromhex(salt), int(iteracoes_txt)
+            ).hex()
+            return hmac.compare_digest(digest, digest_esperado)
+        except (ValueError, TypeError):
+            return False
+    # Compatibilidade temporária com contas criadas na versão anterior.
+    digest_legado = hashlib.sha256(senha.encode("utf-8")).hexdigest()
+    return hmac.compare_digest(digest_legado, hash_armazenado)
+
+
+def gerar_token_cookie(email: str, senha_hash: str) -> str:
+    """Token compatível com cookies existentes; migrar futuramente para sessão revogável."""
+    return hashlib.sha256(f"{email}:{senha_hash}".encode("utf-8")).hexdigest()
+
 
 def verificar_login(email: str, senha: str):
     sb = conectar_supabase()
@@ -49,8 +81,15 @@ def verificar_login(email: str, senha: str):
     if usuario.get("status") != "ativo":
         return False, "Acesso bloqueado ou assinatura expirada. Entre em contato com o suporte."
 
-    if usuario.get("senha_hash") != gerar_hash(senha):
+    hash_atual = usuario.get("senha_hash") or ""
+    if not verificar_senha(senha, hash_atual):
         return False, "Senha incorreta."
+
+    # Migra automaticamente o hash SHA-256 antigo após autenticação válida.
+    if not hash_atual.startswith("pbkdf2_sha256$"):
+        hash_atual = gerar_hash(senha)
+        sb.table("usuarios").update({"senha_hash": hash_atual}).eq("id", usuario["id"]).execute()
+        usuario["senha_hash"] = hash_atual
 
     sb.table("usuarios").update(
         {"ultimo_acesso": datetime.now(timezone.utc).isoformat()}
@@ -77,7 +116,7 @@ if not st.session_state["usuario_logado"]:
             )
             if resp.data:
                 u_cookie = resp.data[0]
-                token_esperado = gerar_hash(f"{u_cookie['email']}:{u_cookie['senha_hash']}")
+                token_esperado = gerar_token_cookie(u_cookie["email"], u_cookie["senha_hash"])
                 if token_c == token_esperado:
                     st.session_state["usuario_logado"] = u_cookie
                     link_salvo = (u_cookie.get("link_planilha") or "").strip()
@@ -112,7 +151,7 @@ if not st.session_state["usuario_logado"]:
                             st.session_state["spreadsheet_id"] = m_id.group(1) if m_id else link_salvo
                         else:
                             st.session_state["spreadsheet_id"] = ""
-                        token_auth = gerar_hash(f"{resultado['email']}:{resultado['senha_hash']}")
+                        token_auth = gerar_token_cookie(resultado["email"], resultado["senha_hash"])
                         expira_em = dt.datetime.now() + dt.timedelta(days=30)
                         cookie_manager.set(
                             "gestor_aportes_auth",
@@ -196,7 +235,7 @@ with st.sidebar:
             if salvar_senha:
                 if not senha_atual or not nova_senha or not confirma_senha:
                     st.warning("Preencha todos os campos.")
-                elif gerar_hash(senha_atual.strip()) != st.session_state["usuario_logado"]["senha_hash"]:
+                elif not verificar_senha(senha_atual.strip(), st.session_state["usuario_logado"].get("senha_hash", "")):
                     st.error("Senha atual incorreta.")
                 elif nova_senha.strip() != confirma_senha.strip():
                     st.error("A nova senha e a confirmação não conferem.")
@@ -1509,16 +1548,27 @@ def calcular_sugestao_aporte(
     objetivo: str = "⚖️ Equilibrar carteira",
     fundamentos_map: dict = None,
 ):
+    """Distribui o aporte sem exceder déficits e respeitando cotas inteiras.
+
+    A seleção por renda/crescimento é apenas um filtro de ordenação didático;
+    não representa avaliação completa de risco nem recomendação de investimento.
+    """
+    if valor_aporte <= 0 or max_ativos <= 0 or df_calc.empty:
+        return df_calc.iloc[0:0].copy()
+
     elegiveis = df_calc[
-        (~df_calc["Bloqueado"])
+        (~df_calc["Bloqueado"].fillna(False))
         & (df_calc["Classe"].isin(classes_selecionadas))
-        & (df_calc["Déficit (R$)"] > 0)
-        & (df_calc["Peso Ideal (%)"] > 0)
+        & (pd.to_numeric(df_calc["Déficit (R$)"], errors="coerce").fillna(0) > 0)
+        & (pd.to_numeric(df_calc["Peso Ideal (%)"], errors="coerce").fillna(0) > 0)
     ].copy()
+    elegiveis["Cotação (R$)"] = pd.to_numeric(elegiveis["Cotação (R$)"], errors="coerce").fillna(0.0)
+    elegiveis["Déficit (R$)"] = pd.to_numeric(elegiveis["Déficit (R$)"], errors="coerce").fillna(0.0).clip(lower=0)
 
+    # Sem cotação não é possível calcular quantidade negociável com segurança.
+    elegiveis = elegiveis[elegiveis["Cotação (R$)"] > 0]
     if apenas_cota_inteira:
-        elegiveis = elegiveis[(elegiveis["Cotação (R$)"] == 0) | (elegiveis["Cotação (R$)"] <= valor_aporte)]
-
+        elegiveis = elegiveis[elegiveis["Cotação (R$)"] <= valor_aporte]
     if elegiveis.empty:
         return elegiveis
 
@@ -1527,31 +1577,68 @@ def calcular_sugestao_aporte(
         def _score_renda(row):
             tk = str(row["Ativo"]).replace(".SA", "").strip().upper()
             dy = (f_map.get(tk) or {}).get("DY (%)")
-            bonus_classe = 4.0 if str(row["Classe"]).upper() in {"FUNDOS", "REITS", "RENDA FIXA"} else 0.0
-            return (float(dy) if dy is not None else 0.0) + bonus_classe
-
+            try:
+                return float(dy) if dy is not None and pd.notna(dy) else 0.0
+            except (TypeError, ValueError):
+                return 0.0
         elegiveis["_score_obj"] = elegiveis.apply(_score_renda, axis=1)
         selecionados = elegiveis.sort_values(
             by=["_score_obj", "Sinal (%)", "Déficit (R$)"], ascending=[False, True, False]
-        ).head(max_ativos)
+        ).head(max_ativos).copy()
     elif objetivo == "🚀 Priorizar crescimento":
         elegiveis["_score_obj"] = elegiveis["Classe"].apply(
-            lambda c: 1 if str(c).upper() in {"AÇÕES", "STOCKS", "ETF EUA", "ETF BRASIL"} else 0
+            lambda c: 1 if str(c).upper() in {"AÇÕES", "ACOES", "STOCKS", "ETF EUA", "ETF BRASIL"} else 0
         )
         selecionados = elegiveis.sort_values(
             by=["_score_obj", "Sinal (%)", "Déficit (R$)"], ascending=[False, True, False]
-        ).head(max_ativos)
+        ).head(max_ativos).copy()
     else:
-        selecionados = elegiveis.sort_values(by=["Sinal (%)", "Déficit (R$)"], ascending=[True, False]).head(max_ativos)
+        selecionados = elegiveis.sort_values(
+            by=["Sinal (%)", "Déficit (R$)"], ascending=[True, False]
+        ).head(max_ativos).copy()
 
     if selecionados.empty:
         return selecionados
 
-    soma_deficit = selecionados["Déficit (R$)"].sum()
-    selecionados["Aporte Sugerido (R$)"] = ((selecionados["Déficit (R$)"] / soma_deficit) * valor_aporte).round(2)
-    selecionados["Qtd Estimada"] = selecionados.apply(
-        lambda r: int(r["Aporte Sugerido (R$)"] // r["Cotação (R$)"]) if r["Cotação (R$)"] > 0 else 1,
-        axis=1,
+    # Alocação proporcional iterativa com teto individual: nunca ultrapassa o déficit.
+    saldo = round(float(valor_aporte), 2)
+    selecionados["Aporte Sugerido (R$)"] = 0.0
+    pendentes = set(selecionados.index)
+    while saldo >= 0.01 and pendentes:
+        base = selecionados.loc[list(pendentes), "Déficit (R$)"].clip(lower=0)
+        soma_base = float(base.sum())
+        if soma_base <= 0:
+            break
+        distribuido = 0.0
+        saturados = set()
+        for idx in list(pendentes):
+            cota = saldo * float(selecionados.at[idx, "Déficit (R$)"]) / soma_base
+            capacidade = max(0.0, float(selecionados.at[idx, "Déficit (R$)"]) - float(selecionados.at[idx, "Aporte Sugerido (R$)"]))
+            valor = min(cota, capacidade)
+            valor = round(valor, 2)
+            selecionados.at[idx, "Aporte Sugerido (R$)"] += valor
+            distribuido += valor
+            if capacidade - valor < 0.01:
+                saturados.add(idx)
+        saldo = round(saldo - distribuido, 2)
+        pendentes -= saturados
+        if distribuido < 0.01:
+            break
+
+    # Converte valores em quantidades inteiras; o valor exibido passa a refletir
+    # o custo efetivo das unidades, e não uma fração de cota impossível de comprar.
+    selecionados["Qtd Estimada"] = 0
+    for idx, row in selecionados.iterrows():
+        preco = float(row["Cotação (R$)"])
+        limite_valor = min(float(row["Aporte Sugerido (R$)"]), float(row["Déficit (R$)"]))
+        qtd = int((limite_valor + 1e-9) // preco) if preco > 0 else 0
+        selecionados.at[idx, "Qtd Estimada"] = qtd
+        selecionados.at[idx, "Aporte Sugerido (R$)"] = round(qtd * preco, 2)
+
+    selecionados = selecionados[selecionados["Aporte Sugerido (R$)"] > 0].copy()
+    selecionados["Qtd Estimada"] = selecionados["Qtd Estimada"].astype(int)
+    selecionados["Saldo Não Alocado (R$)"] = round(
+        max(0.0, float(valor_aporte) - float(selecionados["Aporte Sugerido (R$)"].sum())), 2
     )
     return selecionados
 
@@ -1802,12 +1889,13 @@ with sidebar_alertas:
 
 # --- Cabeçalho e Indicadores de Mercado ---
 primeiro_nome = str(st.session_state["usuario_logado"].get("nome", "Investidor")).strip().split()[0]
+primeiro_nome_html = html.escape(primeiro_nome)
 agora_str = datetime.now().strftime("%d/%m/%Y às %H:%M")
 
 col_titulo, col_dolar, col_ibov, col_cdi = st.columns([2.4, 1, 1, 1])
 with col_titulo:
     st.markdown(
-        f'<h1 translate="no" style="margin-bottom:0;">Olá, <span style="color:#2dd4bf;">{primeiro_nome}</span>!</h1>',
+        f'<h1 translate="no" style="margin-bottom:0;">Olá, <span style="color:#2dd4bf;">{primeiro_nome_html}</span>!</h1>',
         unsafe_allow_html=True,
     )
     st.caption(
@@ -2207,6 +2295,12 @@ with aba_sugestao:
             st.info("Nenhum ativo com déficit encontrado nessa classe para o valor informado.")
         else:
             st.subheader(f"✨ Divisão Sugerida para {fmt_brl(valor_aporte)} ({classe_botao})")
+            saldo_nao_alocado = max(0.0, valor_aporte - float(sugestao["Aporte Sugerido (R$)"].sum()))
+            if saldo_nao_alocado >= 0.01:
+                st.info(
+                    f"Saldo não alocado: **{fmt_brl(saldo_nao_alocado)}**. "
+                    "O valor pode sobrar por causa do limite de cotas inteiras, preço unitário ou déficit disponível."
+                )
 
             cols_cards = st.columns(min(len(sugestao), 4))
             for idx, (_, row) in enumerate(sugestao.head(4).iterrows()):
