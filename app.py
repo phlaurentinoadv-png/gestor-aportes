@@ -1006,6 +1006,40 @@ def obter_fundamentos_b3() -> dict:
 
     return dados
 @st.cache_data(ttl=86400)
+def obter_dy_internacional(tickers_eua: tuple, descontar_ir_eua: bool = True) -> dict:
+    """Calcula o DY (12m) em % de Stocks, REITs e ETFs dos EUA via Yahoo Finance (cache 24h)."""
+    resultado = {}
+    fator_liquido = 0.70 if descontar_ir_eua else 1.0
+
+    for tk in tickers_eua:
+        tk_limpo = str(tk).strip().upper()
+        if not tk_limpo:
+            continue
+        try:
+            ativo_yf = yf.Ticker(tk_limpo)
+            divs = ativo_yf.dividends
+            if divs is None or divs.empty:
+                continue
+
+            limite_12m = pd.Timestamp.now(tz=divs.index.tz) - pd.DateOffset(months=12)
+            soma_divs_12m = float(divs[divs.index >= limite_12m].sum())
+            if soma_divs_12m <= 0:
+                continue
+
+            hist = ativo_yf.history(period="5d")
+            if hist.empty:
+                continue
+            preco_atual = float(hist["Close"].iloc[-1])
+            if preco_atual > 0:
+                dy_pct = (soma_divs_12m / preco_atual) * 100.0 * fator_liquido
+                resultado[tk_limpo] = round(dy_pct, 2)
+        except Exception:
+            continue
+
+    return resultado
+
+
+@st.cache_data(ttl=86400)
 def obter_agenda_proventos(lista_ativos: tuple) -> list:
     """Busca meses de pagamento e último provento (Data-Com) via yfinance (cache 24h)."""
     meses_pt = {
@@ -2982,26 +3016,51 @@ with aba_graficos:
 
     pat_inicial_sim = float(df_exibir["Valor Atual (R$)"].sum()) if ("df_exibir" in locals() and not df_exibir.empty) else 10000.0
 
-    # Calcula o DY médio ponderado real dos ativos B3 da sua carteira (usando o cache do Fundamentus)
+    descontar_ir_eua = st.checkbox(
+        "Descontar 30% de imposto na fonte sobre dividendos dos EUA (Stocks, REITs e ETFs)",
+        value=True,
+    )
+
+    # Calcula o DY médio ponderado real da carteira (B3 via Fundamentus + Exterior via Yahoo Finance)
     dy_padrao = 8.5
     origem_dy = "estimativa padrão"
     try:
         fund_sim = obter_fundamentos_b3()
-        if fund_sim and "df_exibir" in locals() and not df_exibir.empty:
+        if "df_exibir" in locals() and not df_exibir.empty:
+            classes_eua = {"STOCKS", "REITS", "ETF EUA"}
+            tks_eua = tuple(sorted(set(
+                df_exibir[df_exibir["Classe"].isin(classes_eua)]["Ativo"]
+                .astype(str).str.strip().str.upper()
+            )))
+            dy_eua_map = obter_dy_internacional(tks_eua, descontar_ir_eua) if tks_eua else {}
+
             soma_val_dy = 0.0
             soma_pesos_dy = 0.0
+            tem_eua_valido = False
             for _, r_sim in df_exibir.iterrows():
                 tk_s = str(r_sim.get("Ativo", "")).replace(".SA", "").strip().upper()
+                cls_s = str(r_sim.get("Classe", "")).upper()
                 val_s = float(r_sim.get("Valor Atual (R$)", 0.0))
-                if tk_s in fund_sim and val_s > 0:
-                    dy_at = fund_sim[tk_s].get("DY (%)")
+                if val_s <= 0:
+                    continue
+
+                dy_at = None
+                if cls_s in classes_eua:
+                    dy_at = dy_eua_map.get(tk_s)
                     if dy_at is not None and dy_at > 0:
-                        soma_val_dy += val_s * float(dy_at)
-                        soma_pesos_dy += val_s
+                        tem_eua_valido = True
+                elif fund_sim and tk_s in fund_sim:
+                    dy_at = fund_sim[tk_s].get("DY (%)")
+
+                if dy_at is not None and dy_at > 0:
+                    soma_val_dy += val_s * float(dy_at)
+                    soma_pesos_dy += val_s
+
             if soma_pesos_dy > 0:
                 dy_real = round(soma_val_dy / soma_pesos_dy, 2)
                 dy_padrao = min(max(dy_real, 2.0), 15.0)
-                origem_dy = f"média ponderada real da sua carteira B3: {dy_real:.2f}%"
+                escopo_txt = "B3 + Exterior" if tem_eua_valido else "carteira B3"
+                origem_dy = f"média ponderada real ({escopo_txt}): {dy_real:.2f}%"
     except Exception:
         pass
 
