@@ -2117,6 +2117,195 @@ if not mais_atrasado.empty:
 
 st.divider()
 
+# --- Painel de Alertas (Exibido imediatamente no topo ao clicar na barra lateral) ---
+painel_ativo = st.session_state.get("painel_alerta_ativo")
+
+if painel_ativo == "pre_aporte":
+    st.divider()
+    col_t, col_f = st.columns([5, 1])
+    col_t.subheader("🚨 Central Pré-Aporte — Dificuldade Momentânea / Atenção")
+    if col_f.button("✖ Fechar", key="fechar_pre_aporte"):
+        st.session_state["painel_alerta_ativo"] = None
+        st.rerun()
+
+    df_base_alerta = (
+        df_equilibrio if "df_equilibrio" in locals()
+        else (df_exibir if "df_exibir" in locals() else df_carteira)
+    )
+    fund_alerta = obter_fundamentos_b3()
+
+    if fund_alerta and not df_base_alerta.empty:
+        alertas_criticos = []
+        oportunidades = []
+
+        tickers_unicos = (
+            df_base_alerta[df_base_alerta["Valor Atual (R$)"] > 0]["Ativo"]
+            .astype(str)
+            .str.replace(".SA", "", regex=False)
+            .str.strip()
+            .str.upper()
+            .unique()
+        )
+
+        for tk in sorted(tickers_unicos):
+            if tk not in fund_alerta:
+                continue
+            info = fund_alerta[tk]
+            tipo = info.get("Tipo", "Ação")
+            cot = info.get("Cotação")
+            pl = info.get("P/L")
+            pvp = info.get("P/VP")
+            dy = info.get("DY (%)")
+            roe = info.get("ROE (%)")
+            mrg = info.get("Margem Líq. (%)")
+            vac = info.get("Vacância (%)")
+            bazin = info.get("Preço Teto (Bazin)")
+            graham = info.get("Preço Justo (Graham)")
+
+            motivos_fund = []
+            motivos_preco = []
+            explicacoes = []
+
+            if tipo == "Ação":
+                if pl is not None and pl <= 0:
+                    motivos_fund.append(f"Prejuízo (P/L {pl:.1f})")
+                    explicacoes.append(
+                        f"**Prejuízo (P/L {pl:.1f}):** A empresa teve prejuízo líquido nos últimos 12 meses. Verifique se foi um evento pontual (não recorrente) ou queda operacional."
+                    )
+                elif pl is not None and pl > 20:
+                    motivos_fund.append(f"P/L esticado ({pl:.1f})")
+                    explicacoes.append(
+                        f"**P/L esticado ({pl:.1f}x):** O mercado está pagando mais de 20 anos de lucro atual. Exige crescimento forte para justificar o preço."
+                    )
+
+                if roe is not None and roe < 10.0:
+                    motivos_fund.append(f"ROE baixo ({roe:.1f}%)")
+                    explicacoes.append(
+                        f"**ROE baixo ({roe:.1f}%):** Retorno sobre o patrimônio abaixo de 10% indica rentabilidade pressionada frente à renda fixa."
+                    )
+
+                if mrg is not None and 0 < mrg < 5.0:
+                    motivos_fund.append(f"Margem comprimida ({mrg:.1f}%)")
+                    explicacoes.append(
+                        f"**Margem comprimida ({mrg:.1f}%):** Sobra pouco lucro líquido de cada real vendido; a empresa tem menos folga contra custos ou juros altos."
+                    )
+
+                if dy is not None and dy < 6.0:
+                    motivos_fund.append(f"DY < 6% ({dy:.1f}%)")
+                    explicacoes.append(
+                        f"**DY abaixo de 6% ({dy:.1f}%):** Pelo método Bazin, o dividendo dos últimos 12 meses está abaixo do mínimo ideal (6%) para uma carteira focada em renda."
+                    )
+
+                acima_bazin = cot is not None and bazin is not None and bazin > 0 and cot > bazin
+                acima_graham = cot is not None and graham is not None and graham > 0 and cot > graham
+                if acima_bazin and acima_graham:
+                    motivos_preco.append(f"Acima de Bazin (R$ {bazin:.2f}) e Graham (R$ {graham:.2f})")
+                    explicacoes.append(
+                        f"**Sem margem de segurança (Bazin e Graham):** A cotação atual (R$ {cot:.2f}) supera tanto o Preço-Teto de Bazin (R$ {bazin:.2f}) quanto o Valor Intrínseco de Graham (R$ {graham:.2f})."
+                    )
+                elif acima_bazin:
+                    motivos_preco.append(f"Acima do Teto Bazin (R$ {bazin:.2f})")
+                    explicacoes.append(
+                        f"**Acima do Teto Bazin:** Cotação atual (R$ {cot:.2f}) acima de R$ {bazin:.2f}. Comprar acima do teto reduz o retorno em dividendos esperado."
+                    )
+                elif acima_graham:
+                    motivos_preco.append(f"Acima do Justo Graham (R$ {graham:.2f})")
+                    explicacoes.append(
+                        f"**Acima do Justo Graham:** Cotação atual (R$ {cot:.2f}) acima do valor intrínseco estimado (R$ {graham:.2f}), reduzindo a margem de segurança."
+                    )
+
+            else:  # FII
+                if vac is not None and vac > 10.0:
+                    motivos_fund.append(f"Vacância alta ({vac:.1f}%)")
+                    explicacoes.append(
+                        f"**Vacância alta ({vac:.1f}%):** Mais de 10% dos imóveis estão vazios, o que pode pressionar os dividendos futuros."
+                    )
+                if dy is not None and dy < 8.0:
+                    motivos_fund.append(f"DY baixo ({dy:.1f}%)")
+                    explicacoes.append(
+                        f"**DY baixo ({dy:.1f}%):** Rendimento anual abaixo de 8% para um FII; avalie se compensa frente a outros fundos ou títulos isentos."
+                    )
+                if pvp is not None and pvp < 0.75:
+                    motivos_fund.append(f"Desconto extremo P/VP ({pvp:.2f}) — checar risco")
+                    explicacoes.append(
+                        f"**Desconto extremo (P/VP {pvp:.2f}):** Cota negociada com mais de 25% de desconto sobre o valor patrimonial. Pode ser oportunidade, mas exige checar inadimplência, vacância ou risco de crédito."
+                    )
+                elif pvp is not None and pvp > 1.05:
+                    motivos_preco.append(f"P/VP caro ({pvp:.2f})")
+                    explicacoes.append(
+                        f"**Ágio no P/VP ({pvp:.2f}):** Você pagaria mais de 5% acima do valor patrimonial dos imóveis/CRIs do fundo."
+                    )
+
+            todos_motivos = motivos_fund + motivos_preco
+            if motivos_fund:
+                alertas_criticos.append((tk, tipo, "🔴", todos_motivos, explicacoes))
+            elif motivos_preco:
+                alertas_criticos.append((tk, tipo, "🟡", todos_motivos, explicacoes))
+            else:
+                oportunidades.append(f"**{tk}** ({tipo})")
+
+        if alertas_criticos:
+            alertas_criticos.sort(key=lambda x: 0 if x[2] == "🔴" else 1)
+            st.warning(
+                f"**{len(alertas_criticos)} ativo(s)** com ponto de atenção antes do aporte "
+                f"(🔴 Fundamentos pressionados | 🟡 Apenas preço acima do teto):"
+            )
+            cols_alerta = st.columns(2)
+            for idx_a, (tk, tipo, icone, motivos, explicacoes) in enumerate(alertas_criticos):
+                with cols_alerta[idx_a % 2]:
+                    st.markdown(f"{icone} **{tk}** *({tipo})*")
+                    st.caption(" • ".join(motivos))
+                    with st.expander("💡 Entender o alerta", expanded=False):
+                        for exp in explicacoes:
+                            st.markdown(f"- {exp}")
+        else:
+            st.success("✅ Nenhum ativo da carteira B3 com alerta de fundamentos no momento!")
+
+        if oportunidades:
+            with st.expander(f"🟢 Liberados para Aporte ({len(oportunidades)})", expanded=False):
+                st.caption(", ".join(oportunidades))
+
+    with st.expander("🏢 Metas por Segmento (Plano FIIs)", expanded=False):
+        metas_fii = {
+            "FII Papel": 30.0,
+            "FII Logística": 30.0,
+            "FII Shoppings": 25.0,
+            "FII Renda Urbana": 15.0,
+        }
+        df_so_fiis = df_base_alerta[
+            df_base_alerta["Setor"].astype(str).str.contains("FII", case=False, na=False)
+            | df_base_alerta["Classe"].astype(str).str.upper().isin(["FUNDOS", "FIIS", "FII"])
+        ]
+        total_fiis = float(df_so_fiis["Valor Atual (R$)"].sum()) if not df_so_fiis.empty else 0.0
+        if total_fiis > 0:
+            por_setor = df_so_fiis.groupby("Setor")["Valor Atual (R$)"].sum().to_dict()
+            for seg, meta_pct in metas_fii.items():
+                atual_pct = (float(por_setor.get(seg, 0.0)) / total_fiis) * 100.0
+                diff = atual_pct - meta_pct
+                icone_s = "🟢 Aportar" if diff <= -2.0 else ("🔴 Pausar" if diff >= 2.0 else "✅ Na meta")
+                st.caption(f"**{seg}:** {atual_pct:.1f}% (Meta: {meta_pct:.0f}%) — {icone_s}")
+        st.caption("**Transição:** Avaliar saída de `ABCP11`/`GGRC11`; pausar Logística/Shoppings; focar em Papel (`RBRY11` + High Grade) e `HGRU11`.")
+
+elif painel_ativo == "compras":
+    st.divider()
+    col_t, col_f = st.columns([5, 1])
+    col_t.subheader("🔔 Alertas de Preço-Teto — Ativos abaixo do limite configurado")
+    if col_f.button("✖ Fechar", key="fechar_compras"):
+        st.session_state["painel_alerta_ativo"] = None
+        st.rerun()
+
+    if df_oportunidades.empty:
+        st.info("Nenhum ativo abaixo do preço-teto no momento.")
+    else:
+        cols_op = st.columns(3)
+        for idx_o, (_, item) in enumerate(df_oportunidades.iterrows()):
+            with cols_op[idx_o % 3]:
+                st.success(
+                    f"**{item['Ativo']}** ({item['Setor']})\n\n"
+                    f"Atual: **{fmt_brl(item['Preço Atual'])}** | Teto: {fmt_brl(item['Preço Teto (R$)'])}\n\n"
+                    f"Desconto: **{item['Margem (%)']:.1f}%** abaixo do teto"
+                )
+
 # --- Abas de Navegação ---
 
 aba_sugestao, aba_equilibrio, aba_evolucao, aba_graficos, aba_mapa, aba_mercado = st.tabs([
@@ -2131,193 +2320,6 @@ aba_sugestao, aba_equilibrio, aba_evolucao, aba_graficos, aba_mapa, aba_mercado 
 with aba_sugestao:
     if valor_aporte <= 0:
         st.info("👈 Informe quanto deseja aportar no campo **'💰 Quanto vai aportar hoje? (R$)'** no menu lateral e aperte **Enter** (ou clique fora da caixa) para calcular a divisão ideal.")
-        painel_ativo = st.session_state.get("painel_alerta_ativo")
-
-        if painel_ativo == "pre_aporte":
-            st.divider()
-            col_t, col_f = st.columns([5, 1])
-            col_t.subheader("🚨 Central Pré-Aporte — Dificuldade Momentânea / Atenção")
-            if col_f.button("✖ Fechar", key="fechar_pre_aporte"):
-                st.session_state["painel_alerta_ativo"] = None
-                st.rerun()
-
-            df_base_alerta = (
-                df_equilibrio if "df_equilibrio" in locals()
-                else (df_exibir if "df_exibir" in locals() else df_carteira)
-            )
-            fund_alerta = obter_fundamentos_b3()
-
-            if fund_alerta and not df_base_alerta.empty:
-                alertas_criticos = []
-                oportunidades = []
-
-                tickers_unicos = (
-                    df_base_alerta[df_base_alerta["Valor Atual (R$)"] > 0]["Ativo"]
-                    .astype(str)
-                    .str.replace(".SA", "", regex=False)
-                    .str.strip()
-                    .str.upper()
-                    .unique()
-                )
-
-                for tk in sorted(tickers_unicos):
-                    if tk not in fund_alerta:
-                        continue
-                    info = fund_alerta[tk]
-                    tipo = info.get("Tipo", "Ação")
-                    cot = info.get("Cotação")
-                    pl = info.get("P/L")
-                    pvp = info.get("P/VP")
-                    dy = info.get("DY (%)")
-                    roe = info.get("ROE (%)")
-                    mrg = info.get("Margem Líq. (%)")
-                    vac = info.get("Vacância (%)")
-                    bazin = info.get("Preço Teto (Bazin)")
-                    graham = info.get("Preço Justo (Graham)")
-
-                    motivos_fund = []
-                    motivos_preco = []
-                    explicacoes = []
-
-                    if tipo == "Ação":
-                        if pl is not None and pl <= 0:
-                            motivos_fund.append(f"Prejuízo (P/L {pl:.1f})")
-                            explicacoes.append(
-                                f"**Prejuízo (P/L {pl:.1f}):** A empresa teve prejuízo líquido nos últimos 12 meses. Verifique se foi um evento pontual (não recorrente) ou queda operacional."
-                            )
-                        elif pl is not None and pl > 20:
-                            motivos_fund.append(f"P/L esticado ({pl:.1f})")
-                            explicacoes.append(
-                                f"**P/L esticado ({pl:.1f}x):** O mercado está pagando mais de 20 anos de lucro atual. Exige crescimento forte para justificar o preço."
-                            )
-
-                        if roe is not None and roe < 10.0:
-                            motivos_fund.append(f"ROE baixo ({roe:.1f}%)")
-                            explicacoes.append(
-                                f"**ROE baixo ({roe:.1f}%):** Retorno sobre o patrimônio abaixo de 10% indica rentabilidade pressionada frente à renda fixa."
-                            )
-
-                        if mrg is not None and 0 < mrg < 5.0:
-                            motivos_fund.append(f"Margem comprimida ({mrg:.1f}%)")
-                            explicacoes.append(
-                                f"**Margem comprimida ({mrg:.1f}%):** Sobra pouco lucro líquido de cada real vendido; a empresa tem menos folga contra custos ou juros altos."
-                            )
-
-                        if dy is not None and dy < 6.0:
-                            motivos_fund.append(f"DY < 6% ({dy:.1f}%)")
-                            explicacoes.append(
-                                f"**DY abaixo de 6% ({dy:.1f}%):** Pelo método Bazin, o dividendo dos últimos 12 meses está abaixo do mínimo ideal (6%) para uma carteira focada em renda."
-                            )
-
-                        acima_bazin = cot is not None and bazin is not None and bazin > 0 and cot > bazin
-                        acima_graham = cot is not None and graham is not None and graham > 0 and cot > graham
-                        if acima_bazin and acima_graham:
-                            motivos_preco.append(f"Acima de Bazin (R$ {bazin:.2f}) e Graham (R$ {graham:.2f})")
-                            explicacoes.append(
-                                f"**Sem margem de segurança (Bazin e Graham):** A cotação atual (R$ {cot:.2f}) supera tanto o Preço-Teto de Bazin (R$ {bazin:.2f}) quanto o Valor Intrínseco de Graham (R$ {graham:.2f})."
-                            )
-                        elif acima_bazin:
-                            motivos_preco.append(f"Acima do Teto Bazin (R$ {bazin:.2f})")
-                            explicacoes.append(
-                                f"**Acima do Teto Bazin:** Cotação atual (R$ {cot:.2f}) acima de R$ {bazin:.2f}. Comprar acima do teto reduz o retorno em dividendos esperado."
-                            )
-                        elif acima_graham:
-                            motivos_preco.append(f"Acima do Justo Graham (R$ {graham:.2f})")
-                            explicacoes.append(
-                                f"**Acima do Justo Graham:** Cotação atual (R$ {cot:.2f}) acima do valor intrínseco estimado (R$ {graham:.2f}), reduzindo a margem de segurança."
-                            )
-
-                    else:  # FII
-                        if vac is not None and vac > 10.0:
-                            motivos_fund.append(f"Vacância alta ({vac:.1f}%)")
-                            explicacoes.append(
-                                f"**Vacância alta ({vac:.1f}%):** Mais de 10% dos imóveis estão vazios, o que pode pressionar os dividendos futuros."
-                            )
-                        if dy is not None and dy < 8.0:
-                            motivos_fund.append(f"DY baixo ({dy:.1f}%)")
-                            explicacoes.append(
-                                f"**DY baixo ({dy:.1f}%):** Rendimento anual abaixo de 8% para um FII; avalie se compensa frente a outros fundos ou títulos isentos."
-                            )
-                        if pvp is not None and pvp < 0.75:
-                            motivos_fund.append(f"Desconto extremo P/VP ({pvp:.2f}) — checar risco")
-                            explicacoes.append(
-                                f"**Desconto extremo (P/VP {pvp:.2f}):** Cota negociada com mais de 25% de desconto sobre o valor patrimonial. Pode ser oportunidade, mas exige checar inadimplência, vacância ou risco de crédito."
-                            )
-                        elif pvp is not None and pvp > 1.05:
-                            motivos_preco.append(f"P/VP caro ({pvp:.2f})")
-                            explicacoes.append(
-                                f"**Ágio no P/VP ({pvp:.2f}):** Você pagaria mais de 5% acima do valor patrimonial dos imóveis/CRIs do fundo."
-                            )
-
-                    todos_motivos = motivos_fund + motivos_preco
-                    if motivos_fund:
-                        alertas_criticos.append((tk, tipo, "🔴", todos_motivos, explicacoes))
-                    elif motivos_preco:
-                        alertas_criticos.append((tk, tipo, "🟡", todos_motivos, explicacoes))
-                    else:
-                        oportunidades.append(f"**{tk}** ({tipo})")
-
-                if alertas_criticos:
-                    alertas_criticos.sort(key=lambda x: 0 if x[2] == "🔴" else 1)
-                    st.warning(
-                        f"**{len(alertas_criticos)} ativo(s)** com ponto de atenção antes do aporte "
-                        f"(🔴 Fundamentos pressionados | 🟡 Apenas preço acima do teto):"
-                    )
-                    cols_alerta = st.columns(2)
-                    for idx_a, (tk, tipo, icone, motivos, explicacoes) in enumerate(alertas_criticos):
-                        with cols_alerta[idx_a % 2]:
-                            st.markdown(f"{icone} **{tk}** *({tipo})*")
-                            st.caption(" • ".join(motivos))
-                            with st.expander("💡 Entender o alerta", expanded=False):
-                                for exp in explicacoes:
-                                    st.markdown(f"- {exp}")
-                else:
-                    st.success("✅ Nenhum ativo da carteira B3 com alerta de fundamentos no momento!")
-
-                if oportunidades:
-                    with st.expander(f"🟢 Liberados para Aporte ({len(oportunidades)})", expanded=False):
-                        st.caption(", ".join(oportunidades))
-
-            with st.expander("🏢 Metas por Segmento (Plano FIIs)", expanded=False):
-                metas_fii = {
-                    "FII Papel": 30.0,
-                    "FII Logística": 30.0,
-                    "FII Shoppings": 25.0,
-                    "FII Renda Urbana": 15.0,
-                }
-                df_so_fiis = df_base_alerta[
-                    df_base_alerta["Setor"].astype(str).str.contains("FII", case=False, na=False)
-                    | df_base_alerta["Classe"].astype(str).str.upper().isin(["FUNDOS", "FIIS", "FII"])
-                ]
-                total_fiis = float(df_so_fiis["Valor Atual (R$)"].sum()) if not df_so_fiis.empty else 0.0
-                if total_fiis > 0:
-                    por_setor = df_so_fiis.groupby("Setor")["Valor Atual (R$)"].sum().to_dict()
-                    for seg, meta_pct in metas_fii.items():
-                        atual_pct = (float(por_setor.get(seg, 0.0)) / total_fiis) * 100.0
-                        diff = atual_pct - meta_pct
-                        icone_s = "🟢 Aportar" if diff <= -2.0 else ("🔴 Pausar" if diff >= 2.0 else "✅ Na meta")
-                        st.caption(f"**{seg}:** {atual_pct:.1f}% (Meta: {meta_pct:.0f}%) — {icone_s}")
-                st.caption("**Transição:** Avaliar saída de `ABCP11`/`GGRC11`; pausar Logística/Shoppings; focar em Papel (`RBRY11` + High Grade) e `HGRU11`.")
-
-        elif painel_ativo == "compras":
-            st.divider()
-            col_t, col_f = st.columns([5, 1])
-            col_t.subheader("🔔 Alertas de Preço-Teto — Ativos abaixo do limite configurado")
-            if col_f.button("✖ Fechar", key="fechar_compras"):
-                st.session_state["painel_alerta_ativo"] = None
-                st.rerun()
-
-            if df_oportunidades.empty:
-                st.info("Nenhum ativo abaixo do preço-teto no momento.")
-            else:
-                cols_op = st.columns(3)
-                for idx_o, (_, item) in enumerate(df_oportunidades.iterrows()):
-                    with cols_op[idx_o % 3]:
-                        st.success(
-                            f"**{item['Ativo']}** ({item['Setor']})\n\n"
-                            f"Atual: **{fmt_brl(item['Preço Atual'])}** | Teto: {fmt_brl(item['Preço Teto (R$)'])}\n\n"
-                            f"Desconto: **{item['Margem (%)']:.1f}%** abaixo do teto"
-                        )
     else:
         objetivo_aporte = st.radio(
             "🎯 Qual é o seu objetivo com este aporte?",
